@@ -71,6 +71,21 @@ export function inviteText(siteName: string, inviter: string, url: string): stri
 }
 
 /**
+ * קוד ההזמנה שהאתר מצרף לקישור, כדי לחבר אחרי ההרשמה את המוזמן למי שהזמין אותו. האתר חותם עליו ובודק אותו
+ * בעצמו; כאן נבדקת רק הצורה (<מזהה>.<יום>.<חתימה>, אותיות קטנות וספרות), כך שלא ייכנס לקישור שום תו אחר.
+ * '' = לא נשלח או לא תקין, והקישור יוצא בלי קוד.
+ */
+export function cleanInviteRef(value: unknown): string {
+    return typeof value === 'string' && /^[0-9a-z]{1,8}\.[0-9a-z]{1,6}\.[0-9a-f]{10}$/.test(value) ? value : '';
+}
+
+/** קישור ההרשמה שב-SMS, עם קוד ההזמנה אם יש. אותו מבנה ב-TV (PrivateMessage::inviteUrl). */
+export function inviteLink(url: string, ref: string): string {
+    if (!ref) return url;
+    return `${url}${url.includes('?') ? '&' : '?'}f=${ref}`;
+}
+
+/**
  * נייד של מפעיל ישראלי (E.164). toMobileE164 מקבל כל 05x, כולל 056 ו-059 (מפעילים פלסטיניים,
  * בדרך כלל מחוץ לחבילת ה-SMS): להזמנות לא שולחים אליהם.
  */

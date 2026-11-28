@@ -10,8 +10,10 @@ import {
 } from '../../../utils/externalSso';
 import {
     cleanClientId,
+    cleanInviteRef,
     cleanInviterName,
     inviteLimits,
+    inviteLink,
     inviteText,
     isInvitablePhone,
     maskPhone,
@@ -112,8 +114,8 @@ async function withInviteState<T>(fn: (raw: unknown) => { value: T; state?: Invi
 
 export default {
     /**
-     * POST /api/external-sso/invite { phone, inviterId, inviter, client } - משתמש באתר החיצוני מזמין חבר ב-SMS.
-     * ה-SMS יוצא מכאן (utils/sms.ts); הטקסט והקישור קבועים, מהאתר מגיע רק שם המזמין (מנוקה).
+     * POST /api/external-sso/invite { phone, inviterId, inviter, client, ref } - משתמש באתר החיצוני מזמין חבר ב-SMS.
+     * ה-SMS יוצא מכאן (utils/sms.ts); הטקסט והקישור קבועים, מהאתר מגיעים רק שם המזמין (מנוקה) וקוד ההזמנה שמצורף לקישור.
      * תוצאה עסקית חוזרת תמיד ב-200: { ok } או { ok: false, error }. { check: true } רק מדווח אם השליחה זמינה.
      */
     async invite(ctx: any) {
@@ -155,7 +157,9 @@ export default {
 
         // מחכים לספק זמן מוגבל. אחרי זה השליחה ממשיכה ברקע, ולכן הרישום נשאר: ייתכן שה-SMS עוד ייצא.
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const sending = sendSms(to, inviteText(invite.name, cleanInviterName(req.data?.inviter), invite.url)).then(
+        // ref: קוד ההזמנה של האתר (מי שנרשם דרך הקישור מחובר שם למזמין); רק הצורה שלו נבדקת כאן
+        const link = inviteLink(invite.url, cleanInviteRef(req.data?.ref));
+        const sending = sendSms(to, inviteText(invite.name, cleanInviterName(req.data?.inviter), link)).then(
             () => 'sent' as const,
             (e: unknown) => (e instanceof Error ? e : new Error(String(e))),
         );

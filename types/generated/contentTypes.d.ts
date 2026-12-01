@@ -1860,6 +1860,53 @@ export interface ApiMessageMessage extends Struct.CollectionTypeSchema {
   };
 }
 
+export interface ApiNeighborhoodChatNeighborhoodChat
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'neighborhood_chats';
+  info: {
+    description: 'Neighborhood chats opened by an admin: the title and picture of the room on tv.gofreeil.com';
+    displayName: 'Neighborhood Chat';
+    pluralName: 'neighborhood-chats';
+    singularName: 'neighborhood-chat';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    city: Schema.Attribute.String & Schema.Attribute.Required;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    has_image: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+    image: Schema.Attribute.Text;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::neighborhood-chat.neighborhood-chat'
+    > &
+      Schema.Attribute.Private;
+    log: Schema.Attribute.JSON;
+    neighborhood: Schema.Attribute.String & Schema.Attribute.Required;
+    opened_at: Schema.Attribute.DateTime;
+    opened_by: Schema.Attribute.String;
+    publishedAt: Schema.Attribute.DateTime;
+    room_key: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Unique;
+    status: Schema.Attribute.Enumeration<['open', 'closed']> &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'open'>;
+    title: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 45;
+      }>;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
 export interface ApiNeighborhoodNeighborhood
   extends Struct.CollectionTypeSchema {
   collectionName: 'neighborhoods';
@@ -3358,6 +3405,7 @@ declare module '@strapi/strapi' {
       'api::item.item': ApiItemItem;
       'api::lost-found-request.lost-found-request': ApiLostFoundRequestLostFoundRequest;
       'api::message.message': ApiMessageMessage;
+      'api::neighborhood-chat.neighborhood-chat': ApiNeighborhoodChatNeighborhoodChat;
       'api::neighborhood.neighborhood': ApiNeighborhoodNeighborhood;
       'api::news-ticker-item.news-ticker-item': ApiNewsTickerItemNewsTickerItem;
       'api::partner.partner': ApiPartnerPartner;

@@ -1,0 +1,56 @@
+{
+  "kind": "collectionType",
+  "collectionName": "neighborhood_chats",
+  "info": {
+    "singularName": "neighborhood-chat",
+    "pluralName": "neighborhood-chats",
+    "displayName": "Neighborhood Chat",
+    "description": "Neighborhood chats opened by an admin: the title and picture of the room on tv.gofreeil.com"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "room_key": {
+      "type": "string",
+      "required": true,
+      "unique": true
+    },
+    "city": {
+      "type": "string",
+      "required": true
+    },
+    "neighborhood": {
+      "type": "string",
+      "required": true
+    },
+    "title": {
+      "type": "string",
+      "required": true,
+      "maxLength": 45
+    },
+    "image": {
+      "type": "text"
+    },
+    "has_image": {
+      "type": "boolean",
+      "default": false
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": ["open", "closed"],
+      "default": "open",
+      "required": true
+    },
+    "opened_by": {
+      "type": "string"
+    },
+    "opened_at": {
+      "type": "datetime"
+    },
+    "log": {
+      "type": "json"
+    }
+  }
+}

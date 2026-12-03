@@ -1,3 +1,5 @@
+import { archiveBeforeDelete } from '../../../../utils/shopArchive';
+
 // ─────────────────────────────────────────────────────────────
 // Lifecycle hooks ל-shop-seller-product.
 //
@@ -11,6 +13,14 @@
 // ─────────────────────────────────────────────────────────────
 
 export default {
+  // לא מוחקים בלי עותק בארכיון (ראה utils/shopArchive)
+  async beforeDelete(event: any) {
+    await archiveBeforeDelete('api::shop-seller-product.shop-seller-product', 'product', event);
+  },
+  async beforeDeleteMany(event: any) {
+    await archiveBeforeDelete('api::shop-seller-product.shop-seller-product', 'product', event);
+  },
+
   async afterCreate(event: { result: { documentId: string; status?: string } }) {
     const s = event.result;
     strapi.log.info(

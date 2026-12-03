@@ -1,0 +1,23 @@
+{
+  "kind": "collectionType",
+  "collectionName": "shop_deleted_records",
+  "info": {
+    "singularName": "shop-deleted-record",
+    "pluralName": "shop-deleted-records",
+    "displayName": "Shop · Deleted Record",
+    "description": "ארכיון מחיקות של חנות החירות: עותק מלא של כל מוצר/חנות רגע לפני שנמחקו, לצורך שחזור. בלי API ציבורי - נגיש רק מפאנל הניהול של Strapi."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "source": { "type": "string", "required": true },
+    "source_id": { "type": "integer" },
+    "source_document_id": { "type": "string" },
+    "title": { "type": "string" },
+    "seller_email": { "type": "string" },
+    "data": { "type": "json", "required": true },
+    "deleted_at": { "type": "datetime", "required": true }
+  }
+}

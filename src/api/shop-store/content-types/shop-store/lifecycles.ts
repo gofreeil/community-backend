@@ -1,3 +1,5 @@
+import { archiveBeforeDelete } from '../../../../utils/shopArchive';
+
 // ─────────────────────────────────────────────────────────────
 // Lifecycle hooks ל-shop-store — הלב של זרימת האישור בחנות החירות.
 //
@@ -186,6 +188,14 @@ async function notifySellerDecision(s: StoreRow, products: number): Promise<void
 }
 
 export default {
+  // לא מוחקים בלי עותק בארכיון (ראה utils/shopArchive)
+  async beforeDelete(event: any) {
+    await archiveBeforeDelete(STORE_UID, 'store', event);
+  },
+  async beforeDeleteMany(event: any) {
+    await archiveBeforeDelete(STORE_UID, 'store', event);
+  },
+
   async afterCreate(event: { result: StoreRow }) {
     const s = event.result;
     if (s.status !== 'pending') return;

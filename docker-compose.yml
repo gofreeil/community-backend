@@ -3,10 +3,13 @@
 # החיים, ובנייה עליו חנקה אותם ל-14 דקות בכל דפלוי. הוא מושך image מוכן בלבד.
 #
 # IMAGE_TAG הוא ה-SHA של הקומיט, ומיוצא ע"י deploy/auto-deploy.sh כדי שהקוד על
-# השרת וה-image יהיו תמיד מאותו קומיט. משיכה ידנית בלי המשתנה תיפול ל-latest.
+# השרת וה-image יהיו תמיד מאותו קומיט. אין ברירת מחדל, בכוונה: ב-3.10.2026
+# הפעלה ידנית בלי המשתנה העלתה :latest מקומי ישן (מאוגוסט), ו-Strapi מחק את
+# הטבלאות שהגרסה הישנה לא הכירה (בין השאר כל מוצרי החנות). בלי המשתנה
+# הפקודה נכשלת. ידנית: IMAGE_TAG=$(git rev-parse HEAD) docker compose ...
 services:
   strapi:
-    image: ghcr.io/gofreeil/community-backend:${IMAGE_TAG:-latest}
+    image: "ghcr.io/gofreeil/community-backend:${IMAGE_TAG:?IMAGE_TAG is required, set it to the git HEAD sha}"
     container_name: community-strapi
     restart: unless-stopped
     env_file:
@@ -42,7 +45,7 @@ services:
   # וזה מה שמאפשר רולינג-דיפלוי בלי downtime: מחליפים אחד, השני ממשיך לשרת.
   # שניהם חייבים לרוץ על אותו IMAGE_TAG.
   strapi2:
-    image: ghcr.io/gofreeil/community-backend:${IMAGE_TAG:-latest}
+    image: "ghcr.io/gofreeil/community-backend:${IMAGE_TAG:?IMAGE_TAG is required, set it to the git HEAD sha}"
     container_name: community-strapi2
     restart: unless-stopped
     env_file:

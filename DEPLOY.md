@@ -130,7 +130,8 @@ DATABASE_SSL=false
 
 ```bash
 cd /opt/strapi/community-backend
-docker compose up -d --build
+export IMAGE_TAG=$(git rev-parse HEAD)
+docker compose pull && docker compose up -d
 ```
 
 מעקב לוגים בזמן אמת:
@@ -205,6 +206,10 @@ sudo chmod +x /opt/backups/backup-strapi.sh
 ## 10. פקודות שימושיות לתחזוקה
 
 ```bash
+# חובה לפני כל פקודת compose. בלי זה הפקודה נכשלת, בכוונה: הפעלה עם image
+# ישן גורמת ל-Strapi למחוק טבלאות ועמודות שהגרסה הישנה לא מכירה.
+cd /opt/strapi/community-backend && export IMAGE_TAG=$(git rev-parse HEAD)
+
 # סטטוס
 docker compose ps
 

@@ -1,0 +1,18 @@
+{
+  "kind": "collectionType",
+  "collectionName": "pg_lead_providers",
+  "info": {
+    "singularName": "pg-lead-provider",
+    "pluralName": "pg-lead-providers",
+    "displayName": "PG · Lead Provider",
+    "description": "מי מחברות השירות רואה אילו לידים: מייל של משתמש רשום + עסקה (+ חברה, ריק = כל החברות בעסקה). מנוהל ממסך הלידים באתר, בלי API גולמי."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "email": { "type": "string", "required": true },
+    "name": { "type": "string" },
+    "campaign_slug": { "type": "string", "required": true },
+    "company": { "type": "string" }
+  }
+}

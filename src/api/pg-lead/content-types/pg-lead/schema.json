@@ -1,0 +1,36 @@
+{
+  "kind": "collectionType",
+  "collectionName": "pg_leads",
+  "info": {
+    "singularName": "pg-lead",
+    "pluralName": "pg-leads",
+    "displayName": "PG · Lead",
+    "description": "פניות הצטרפות לעסקאות של קבוצות הרכישה (מחליף את טפסי גוגל). נכתב רק דרך /pg-leads/submit, נקרא רק דרך /pg-leads/inbox לפי הרשאה. אין API למחיקה, וכל מחיקה מהפאנל מגובה קודם ל-PG · Lead Journal."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "ref": { "type": "string", "required": true, "unique": true },
+    "client_key": { "type": "string", "required": true, "unique": true },
+    "campaign_slug": { "type": "string", "required": true },
+    "variant": { "type": "string" },
+    "company": { "type": "string" },
+    "full_name": { "type": "string", "required": true },
+    "phone": { "type": "string", "required": true },
+    "email": { "type": "string" },
+    "city": { "type": "string" },
+    "address": { "type": "string" },
+    "answers": { "type": "json" },
+    "status": {
+      "type": "enumeration",
+      "enum": ["new", "contacted", "in_progress", "joined", "not_relevant"],
+      "default": "new"
+    },
+    "notes": { "type": "json" },
+    "history": { "type": "json" },
+    "follow_up_at": { "type": "date" },
+    "consent_at": { "type": "datetime" },
+    "user_id": { "type": "string" },
+    "last_activity": { "type": "datetime" }
+  }
+}

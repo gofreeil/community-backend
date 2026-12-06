@@ -101,6 +101,9 @@ const PERMISSIONS: Record<'public' | 'authenticated', string[]> = {
         // מוני התנועה של אתר קבוצות הרכישה - רישום אירוע בלבד (נקרא משרת
         // האתר, בלי טוקן). הקריאה (summary) אינה ציבורית.
         'api::pg-site-event.pg-site-event.track',
+        // לידים (טופס ההצטרפות שמחליף את טפסי גוגל) - קבלה בלבד, נקרא משרת האתר.
+        // אין קריאה ציבורית ואין מחיקה לאף תפקיד.
+        'api::pg-lead.pg-lead.submit',
         // Chachmei-Haeda (ch-) - תוכן ציבורי לקריאה
         'api::ch-charter-signature.ch-charter-signature.find',
         'api::ch-charter-signature.ch-charter-signature.findOne',
@@ -278,6 +281,14 @@ const PERMISSIONS: Record<'public' | 'authenticated', string[]> = {
         'api::pg-support-ticket.pg-support-ticket.thread',
         'api::pg-support-ticket.pg-support-ticket.message',
         'api::pg-support-ticket.pg-support-ticket.manage',
+        // לידים: קבלה, ומסך הניהול. ה-controller מחזיר לכל משתמש רק את מה שמותר לו
+        // (אדמין - הכול; חברת שירות - העסקאות ששויכו למייל שלה; אחרים - 403).
+        'api::pg-lead.pg-lead.submit',
+        'api::pg-lead.pg-lead.inbox',
+        'api::pg-lead.pg-lead.counts',
+        'api::pg-lead.pg-lead.manage',
+        'api::pg-lead.pg-lead.providers',
+        'api::pg-lead.pg-lead.setProvider',
         // ניהול הפרסומות באתר: אישור/השהיה/אשפה (update) ומחיקה לצמיתות (delete).
         // ה-controller דוחה update ממי שאינו אדמין ו-delete ממי שאינו super_admin;
         // delete לא הוענק עד כה בכלל - והמחיקה מהאתר נחסמה ב-403.

@@ -1,0 +1,19 @@
+{
+  "kind": "collectionType",
+  "collectionName": "pg_lead_journal",
+  "info": {
+    "singularName": "pg-lead-journal",
+    "pluralName": "pg-lead-journals",
+    "displayName": "PG · Lead Journal",
+    "description": "יומן הוספה-בלבד של הלידים: עותק מלא של כל ליד ברגע שהתקבל, של כל שינוי בו ושל כל רשומה רגע לפני מחיקה. בלי API - נגיש רק מפאנל הניהול של Strapi, לצורך שחזור."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "kind": { "type": "string", "required": true },
+    "lead_ref": { "type": "string" },
+    "by": { "type": "string" },
+    "payload": { "type": "json", "required": true },
+    "at": { "type": "datetime", "required": true }
+  }
+}

@@ -13,6 +13,7 @@
 // הצהרה מקומית ל-global של Strapi — עצמאית מהטיפוסים של @strapi/strapi
 // (noEmitOnError=true בבילד; שגיאת קומפילציה הייתה תוקעת את ה-auto-deploy)
 import { installAccountRecovery } from '../../utils/accountRecovery';
+import { randomUUID } from 'node:crypto';
 
 declare const strapi: any;
 
@@ -503,6 +504,90 @@ export default (plugin: any) => {
         ctx.body = { ok: true, rev: result.rev };
     };
 
+    // ── דיווחים על התנהגות פוגענית בפנויים פנויות (singles.gofreeil.com) ──
+    // תוכן רגיש: מי דיווח, על מי, מה קרה וצילום מסך. לכן לא בקולקציית items (שקריאה בלי טוקן),
+    // אלא כאן ב-core_store, שרת-לשרת בלבד (API Token) — כמו חוזי הרשת. מי רשאי לדווח ולצפות
+    // נקבע באתר הפנויים, שמחזיק את הטוקן.
+    // רשימת הדיווחים במסמך אחד; כל צילום מסך במפתח משלו, כדי שהרשימה תישאר קלה.
+    const SINGLES_REPORTS_KEY = 'singles-abuse-reports';
+    const SINGLES_REPORT_SHOT_PREFIX = 'singles-abuse-report-shot-';
+    const SINGLES_REPORTS_LOCK_ID = 7_243_004;
+    const SINGLES_REPORTS_MAX = 5000;
+    const SINGLES_REPORT_MAX_JSON = 20_000;
+    const SINGLES_REPORT_MAX_SHOT = 1_500_000;
+    const SINGLES_REPORT_ID_RE = /^[a-f0-9-]{36}$/;
+    const SINGLES_REPORT_SHOT_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+    const isPlainObject = (v: any) => !!v && typeof v === 'object' && !Array.isArray(v);
+    const singlesReportsLocked = async <T>(run: () => Promise<T>): Promise<T> =>
+        process.env.DATABASE_CLIENT !== 'postgres'
+            ? run()
+            : strapi.db.connection.transaction(async (trx: any) => {
+                await trx.raw('SELECT pg_advisory_xact_lock(?)', [SINGLES_REPORTS_LOCK_ID]);
+                return run();
+            });
+    const readSinglesReports = async (): Promise<any[]> => {
+        const stored = (await siteAdminsStore().get({ key: SINGLES_REPORTS_KEY })) as any;
+        return Array.isArray(stored?.list) ? stored.list : [];
+    };
+
+    // GET /api/singles-reports → { data: [...] } (החדש קודם, בלי הצילומים)
+    plugin.controllers.user.singlesReportsGet = async (ctx: any) => {
+        if (!isServerToken(ctx)) return ctx.forbidden('שרת-לשרת בלבד');
+        ctx.body = { data: await readSinglesReports() };
+    };
+
+    // GET /api/singles-reports/shot?id= → { image } (data URI) או 404
+    plugin.controllers.user.singlesReportShotGet = async (ctx: any) => {
+        if (!isServerToken(ctx)) return ctx.forbidden('שרת-לשרת בלבד');
+        const id = String(ctx.query?.id ?? '');
+        if (!SINGLES_REPORT_ID_RE.test(id)) return ctx.badRequest('id לא תקין');
+        const stored = (await siteAdminsStore().get({ key: SINGLES_REPORT_SHOT_PREFIX + id })) as any;
+        if (typeof stored?.image !== 'string') return ctx.notFound('אין צילום');
+        ctx.body = { image: stored.image };
+    };
+
+    // POST /api/singles-reports { report, screenshot? } → { ok, id }
+    plugin.controllers.user.singlesReportsAdd = async (ctx: any) => {
+        if (!isServerToken(ctx)) return ctx.forbidden('שרת-לשרת בלבד');
+        const body = (ctx.request.body ?? {}) as any;
+        const report = body.report;
+        if (!isPlainObject(report)) return ctx.badRequest('report חייב להיות אובייקט');
+        if (JSON.stringify(report).length > SINGLES_REPORT_MAX_JSON) return ctx.badRequest('הדיווח גדול מדי');
+        const shot = body.screenshot;
+        if (shot != null && (typeof shot !== 'string' || shot.length > SINGLES_REPORT_MAX_SHOT || !SINGLES_REPORT_SHOT_RE.test(shot))) {
+            return ctx.badRequest('צילום המסך לא תקין או גדול מדי');
+        }
+        const id = randomUUID();
+        if (shot) await siteAdminsStore().set({ key: SINGLES_REPORT_SHOT_PREFIX + id, value: { image: shot } });
+        await singlesReportsLocked(async () => {
+            const list = await readSinglesReports();
+            const entry = { ...report, id, status: 'pending', has_screenshot: !!shot, created_at: new Date().toISOString() };
+            await siteAdminsStore().set({ key: SINGLES_REPORTS_KEY, value: { list: [entry, ...list].slice(0, SINGLES_REPORTS_MAX) } });
+        });
+        ctx.body = { ok: true, id };
+    };
+
+    // PUT /api/singles-reports { id, patch } — עדכון טיפול (סטטוס, הערת מנהל, מי טיפל)
+    plugin.controllers.user.singlesReportsUpdate = async (ctx: any) => {
+        if (!isServerToken(ctx)) return ctx.forbidden('שרת-לשרת בלבד');
+        const body = (ctx.request.body ?? {}) as any;
+        const id = String(body.id ?? '');
+        if (!SINGLES_REPORT_ID_RE.test(id)) return ctx.badRequest('id לא תקין');
+        const patch = body.patch;
+        if (!isPlainObject(patch) || JSON.stringify(patch).length > 5_000) return ctx.badRequest('patch לא תקין');
+        const { id: _i, created_at: _c, has_screenshot: _h, ...safe } = patch;
+        const found = await singlesReportsLocked(async () => {
+            const list = await readSinglesReports();
+            const at = list.findIndex((r: any) => r?.id === id);
+            if (at < 0) return false;
+            list[at] = { ...list[at], ...safe };
+            await siteAdminsStore().set({ key: SINGLES_REPORTS_KEY, value: { list } });
+            return true;
+        });
+        if (!found) return ctx.notFound('הדיווח לא נמצא');
+        ctx.body = { ok: true };
+    };
+
     // ── Freedom TV: הוספת שורה לטבלת המתנדבים ע"י משתמש רגיל (gofreeil.com/admin/tv) ──
     // מי שאינו בצוות הרשת לא קורא את הלוח (networkBoardGet חסום לו) — הוא רק מוסיף
     // שורה משלו ורואה אותה. השרת מחזיר לו אך ורק: כותרות העמודות הגלויות, השורות שהוא
@@ -697,6 +782,30 @@ export default (plugin: any) => {
             method: 'PUT',
             path: '/network-contracts',
             handler: 'user.networkContractsSet',
+            config: { prefix: '' },
+        },
+        {
+            method: 'GET',
+            path: '/singles-reports',
+            handler: 'user.singlesReportsGet',
+            config: { prefix: '' },
+        },
+        {
+            method: 'GET',
+            path: '/singles-reports/shot',
+            handler: 'user.singlesReportShotGet',
+            config: { prefix: '' },
+        },
+        {
+            method: 'POST',
+            path: '/singles-reports',
+            handler: 'user.singlesReportsAdd',
+            config: { prefix: '' },
+        },
+        {
+            method: 'PUT',
+            path: '/singles-reports',
+            handler: 'user.singlesReportsUpdate',
             config: { prefix: '' },
         },
         {

@@ -49,7 +49,8 @@ function extraRoles(): Set<string> {
 export function isAdminRole(role: string | null | undefined): boolean {
     const r = String(role ?? '').trim();
     if (!r) return false;
-    return r === 'super_admin' || /^[a-z0-9]+(?:_[a-z0-9]+)*_admin$/.test(r) || extraRoles().has(r);
+    // singles_content / singles_ads: רמות חלקיות של מנהלי פנויים פנויות (singles/src/lib/adminRoles.ts)
+    return r === 'super_admin' || /^[a-z0-9]+(?:_[a-z0-9]+)*_admin$/.test(r) || r === 'singles_content' || r === 'singles_ads' || extraRoles().has(r);
 }
 
 function enabled(): boolean {

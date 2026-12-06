@@ -447,6 +447,62 @@ export default (plugin: any) => {
         ctx.body = { ok: true, rev: result.rev };
     };
 
+    // ── חוזי אתרי הרשת (gofreeil.com/contracts) ──
+    // הסכמים חתומים בין בעל הרשת למנהל של כל אתר: נוסח, חתימות ופרטים מזהים.
+    // מסמך JSON אחד ב-core_store: { rev, data: { [siteId]: state } }.
+    // שרת-לשרת בלבד (API Token): לא ציבורי ולא ב-JWT של משתמש — גם לא של מנהל.
+    // מי רשאי לראות ולחתום נקבע בפורטל, שמחזיק את הטוקן; כאן רק שומרים ומגנים.
+    // כתיבה = compare-and-swap לפי rev תחת נעילה, כדי ששתי חתימות באותו רגע לא ידרסו זו את זו.
+    const NETWORK_CONTRACTS_KEY = 'gofreeil-network-contracts';
+    const NETWORK_CONTRACTS_LOCK_ID = 7_243_002;
+    const CONTRACT_SITE_ID_RE = /^[a-z0-9][a-z0-9_-]{1,63}$/;
+    const isServerToken = (ctx: any): boolean => ctx.state?.auth?.strategy?.name === 'api-token';
+
+    // GET /api/network-contracts → { data, rev }
+    plugin.controllers.user.networkContractsGet = async (ctx: any) => {
+        if (!isServerToken(ctx)) return ctx.forbidden('שרת-לשרת בלבד');
+        const stored = (await siteAdminsStore().get({ key: NETWORK_CONTRACTS_KEY })) as any;
+        ctx.body = { data: stored?.data ?? {}, rev: Number(stored?.rev ?? 0) };
+    };
+
+    // PUT /api/network-contracts { siteId, state, rev } — מעדכן חוזה של אתר אחד; 409 כש-rev לא תואם.
+    plugin.controllers.user.networkContractsSet = async (ctx: any) => {
+        if (!isServerToken(ctx)) return ctx.forbidden('שרת-לשרת בלבד');
+        const body = (ctx.request.body ?? {}) as any;
+        const rev = Number(body.rev);
+        if (!Number.isInteger(rev) || rev < 0) return ctx.badRequest('rev לא תקין');
+        const siteId = String(body.siteId ?? '');
+        if (!CONTRACT_SITE_ID_RE.test(siteId)) return ctx.badRequest('siteId לא תקין');
+        const state = body.state;
+        if (!state || typeof state !== 'object' || Array.isArray(state)) return ctx.badRequest('state חייב להיות אובייקט');
+        if (JSON.stringify(state).length > 1_000_000) return ctx.badRequest('החוזה גדול מדי');
+
+        const run = async () => {
+            const stored = (await siteAdminsStore().get({ key: NETWORK_CONTRACTS_KEY })) as any;
+            const current = Number(stored?.rev ?? 0);
+            if (current !== rev) return { conflict: true, rev: current };
+            if (stored) await siteAdminsStore().set({ key: `${NETWORK_CONTRACTS_KEY}-prev`, value: stored });
+            await siteAdminsStore().set({
+                key: NETWORK_CONTRACTS_KEY,
+                value: { rev: current + 1, data: { ...(stored?.data ?? {}), [siteId]: state }, updatedAt: new Date().toISOString() },
+            });
+            return { conflict: false, rev: current + 1 };
+        };
+        const result = process.env.DATABASE_CLIENT !== 'postgres'
+            ? await run()
+            : await strapi.db.connection.transaction(async (trx: any) => {
+                await trx.raw('SELECT pg_advisory_xact_lock(?)', [NETWORK_CONTRACTS_LOCK_ID]);
+                return run();
+            });
+
+        if (result.conflict) {
+            ctx.status = 409;
+            ctx.body = { error: 'החוזים עודכנו בינתיים', rev: result.rev };
+            return;
+        }
+        ctx.body = { ok: true, rev: result.rev };
+    };
+
     // ── Freedom TV: הוספת שורה לטבלת המתנדבים ע"י משתמש רגיל (gofreeil.com/admin/tv) ──
     // מי שאינו בצוות הרשת לא קורא את הלוח (networkBoardGet חסום לו) — הוא רק מוסיף
     // שורה משלו ורואה אותה. השרת מחזיר לו אך ורק: כותרות העמודות הגלויות, השורות שהוא
@@ -629,6 +685,18 @@ export default (plugin: any) => {
             method: 'PUT',
             path: '/network-board',
             handler: 'user.networkBoardSet',
+            config: { prefix: '' },
+        },
+        {
+            method: 'GET',
+            path: '/network-contracts',
+            handler: 'user.networkContractsGet',
+            config: { prefix: '' },
+        },
+        {
+            method: 'PUT',
+            path: '/network-contracts',
+            handler: 'user.networkContractsSet',
             config: { prefix: '' },
         },
         {

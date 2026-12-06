@@ -124,7 +124,8 @@ export function extractLink(content: string, base: string): string | undefined {
     const text = String(content ?? '');
     const full = text.match(/https?:\/\/[^\s"'<>)]+/g);
     if (full?.length) return full[full.length - 1];
-    const bare = text.match(/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.gofreeil\.com(?:\/[^\s"'<>)]*)?/gi);
+    // תווית דומיין לא מתחילה במקף: "לבדיקה: -avedot.gofreeil.com" / "ב-avedot.gofreeil.com" — המקף שייך לטקסט, לא לקישור
+    const bare = text.match(/[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.gofreeil\.com(?:\/[^\s"'<>)]*)?/gi);
     if (bare?.length) return `https://${bare[bare.length - 1]}`;
     const rel = text.match(/קישור:\s*(\/[^\s"'<>)]*)/g);
     if (rel?.length) {

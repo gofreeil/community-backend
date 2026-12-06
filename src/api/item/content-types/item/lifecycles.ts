@@ -32,6 +32,18 @@ const TYPE_LINKS: Record<string, string> = {
 
 const INBOX_CATEGORIES = new Set(['message', 'admin_alert']);
 
+// כל אתרי הרשת כותבים לאותו אוסף items. אתר שאינו הקהילה מסמן על ההודעה מאיזה אתר היא יצאה
+// (extra_fields.site_url + site_name), וה-SMS מקשר לאתר הזה ונפתח בשמו. בלי הסימון - קהילה בשכונה.
+// רק דומיין של הרשת מתקבל, כדי שתוכן של גולש לא יכניס קישור זר ל-SMS של מנהל.
+const NETWORK_ORIGIN_RE = /^https:\/\/(?:[a-z0-9-]+\.)*gofreeil\.com$/;
+
+function siteOf(ef: { site_url?: unknown; site_name?: unknown } | null): { origin: string; name: string; own: boolean } {
+    const origin = typeof ef?.site_url === 'string' ? ef.site_url.trim().replace(/\/$/, '') : '';
+    if (!NETWORK_ORIGIN_RE.test(origin) || origin === COMMUNITY_SITE_URL) return { origin: COMMUNITY_SITE_URL, name: 'קהילה בשכונה', own: true };
+    const name = typeof ef?.site_name === 'string' ? oneLine(ef.site_name).slice(0, 40) : '';
+    return { origin, name: name || 'קהילה בשכונה', own: false };
+}
+
 // item הוא draftAndPublish: כל עדכון של מסמך מפורסם (סימון "נקראה", "טופלה", "✅ אושר ·")
 // מפרסם אותו מחדש כשורה חדשה — ו-afterCreate רץ שוב. בלי הבדיקה הזו כל עדכון שלח
 // SMS נוסף כאילו ההתראה חדשה (18.11.2026: "פנוי חדש" נשלח שוב ברגע הסימון כנקראה).
@@ -55,17 +67,19 @@ export default {
         if (!uid) return;
         try {
             const label = oneLine(r.label ?? '') || 'התראת ניהול חדשה';
-            const title = `קהילה בשכונה · ${label}`;
-            let ef: { type?: unknown; link?: unknown; review_link?: unknown } | null = null;
+            let ef: { type?: unknown; link?: unknown; review_link?: unknown; site_url?: unknown; site_name?: unknown } | null = null;
             const rawEf = r.extra_fields;
             if (rawEf && typeof rawEf === 'object') ef = rawEf as typeof ef;
             else if (typeof rawEf === 'string') { try { ef = JSON.parse(rawEf); } catch { ef = null; } }
             const efType = ef && typeof ef.type === 'string' ? ef.type : null;
             const explicit = [ef?.link, ef?.review_link].find((l): l is string => typeof l === 'string' && l.startsWith('/'));
             const path = explicit ?? (efType ? TYPE_LINKS[efType] : undefined);
+            const site = siteOf(ef);
+            const title = `${site.name} · ${label}`;
+            // אתר אחר ברשת בלי נתיב מפורש: דף הבית שלו (תיבת /messages קיימת רק בקהילה)
             const link = path
-                ? `${COMMUNITY_SITE_URL}${path}`
-                : (extractLink(r.description ?? '', COMMUNITY_SITE_URL) ?? `${COMMUNITY_SITE_URL}/messages`);
+                ? `${site.origin}${path}`
+                : (extractLink(r.description ?? '', site.origin) ?? (site.own ? `${site.origin}/messages` : site.origin));
             await notifyAdminBySms({ externalId: uid, title, link, source: 'item', category: r.category, efType });
         } catch (err) {
             strapi.log.warn(`[item] admin SMS hook failed: ${err instanceof Error ? err.message : String(err)}`);

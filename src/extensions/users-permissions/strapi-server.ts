@@ -588,6 +588,64 @@ export default (plugin: any) => {
         ctx.body = { ok: true };
     };
 
+    // ── אחסון פרטי כללי לאתר הפנויים (שולחן העבודה של השדכנים: זוגות, הערות, טלפונים, רזומה) ──
+    // מסמכי JSON לפי מפתח ב-core_store, שרת-לשרת בלבד (API Token) — לא ב-items, שנקרא בלי טוקן.
+    // מי רשאי לקרוא/לכתוב איזה מפתח נקבע באתר הפנויים, שמחזיק את הטוקן; כאן רק שומרים ומגנים.
+    // הקידומת singles-private- מבודדת את המפתחות מהגדרות users-permissions שיושבות באותו store.
+    // כתיבה = compare-and-swap לפי rev תחת נעילה לכל מפתח, כך ששתי לשוניות לא דורסות זו את זו.
+    const SINGLES_PRIVATE_PREFIX = 'singles-private-';
+    const SINGLES_PRIVATE_LOCK_SPACE = 7_243_005;
+    const SINGLES_PRIVATE_KEY_RE = /^[a-z0-9][a-z0-9_-]{2,80}$/;
+    const SINGLES_PRIVATE_MAX_JSON = 1_500_000;
+
+    // GET /api/singles-private?key= → { value, rev } (value=null כשאין)
+    plugin.controllers.user.singlesPrivateGet = async (ctx: any) => {
+        if (!isServerToken(ctx)) return ctx.forbidden('שרת-לשרת בלבד');
+        const key = String(ctx.query?.key ?? '');
+        if (!SINGLES_PRIVATE_KEY_RE.test(key)) return ctx.badRequest('key לא תקין');
+        const stored = (await siteAdminsStore().get({ key: SINGLES_PRIVATE_PREFIX + key })) as any;
+        ctx.body = { value: stored?.value ?? null, rev: Number(stored?.rev ?? 0) };
+    };
+
+    // PUT /api/singles-private { key, value, rev } — value=null מוחק. 409 { rev } כש-rev לא תואם.
+    plugin.controllers.user.singlesPrivateSet = async (ctx: any) => {
+        if (!isServerToken(ctx)) return ctx.forbidden('שרת-לשרת בלבד');
+        const body = (ctx.request.body ?? {}) as any;
+        const key = String(body.key ?? '');
+        if (!SINGLES_PRIVATE_KEY_RE.test(key)) return ctx.badRequest('key לא תקין');
+        const rev = Number(body.rev);
+        if (!Number.isInteger(rev) || rev < 0) return ctx.badRequest('rev לא תקין');
+        const value = body.value ?? null;
+        if (value !== null && !isPlainObject(value)) return ctx.badRequest('value חייב להיות אובייקט או null');
+        if (value !== null && JSON.stringify(value).length > SINGLES_PRIVATE_MAX_JSON) return ctx.badRequest('המסמך גדול מדי');
+
+        const storeKey = SINGLES_PRIVATE_PREFIX + key;
+        const run = async () => {
+            const stored = (await siteAdminsStore().get({ key: storeKey })) as any;
+            const current = Number(stored?.rev ?? 0);
+            if (current !== rev) return { conflict: true, rev: current };
+            // מחיקה משאירה rev (בלי value) — כך כתיבה ישנה שמחזיקה rev קודם לא מחיה את המסמך
+            await siteAdminsStore().set({
+                key: storeKey,
+                value: { rev: current + 1, value, updatedAt: new Date().toISOString() },
+            });
+            return { conflict: false, rev: current + 1 };
+        };
+        const result = process.env.DATABASE_CLIENT !== 'postgres'
+            ? await run()
+            : await strapi.db.connection.transaction(async (trx: any) => {
+                await trx.raw('SELECT pg_advisory_xact_lock(?, hashtext(?))', [SINGLES_PRIVATE_LOCK_SPACE, storeKey]);
+                return run();
+            });
+
+        if (result.conflict) {
+            ctx.status = 409;
+            ctx.body = { error: 'המסמך עודכן בינתיים', rev: result.rev };
+            return;
+        }
+        ctx.body = { ok: true, rev: result.rev };
+    };
+
     // ── Freedom TV: הוספת שורה לטבלת המתנדבים ע"י משתמש רגיל (gofreeil.com/admin/tv) ──
     // מי שאינו בצוות הרשת לא קורא את הלוח (networkBoardGet חסום לו) — הוא רק מוסיף
     // שורה משלו ורואה אותה. השרת מחזיר לו אך ורק: כותרות העמודות הגלויות, השורות שהוא
@@ -806,6 +864,18 @@ export default (plugin: any) => {
             method: 'PUT',
             path: '/singles-reports',
             handler: 'user.singlesReportsUpdate',
+            config: { prefix: '' },
+        },
+        {
+            method: 'GET',
+            path: '/singles-private',
+            handler: 'user.singlesPrivateGet',
+            config: { prefix: '' },
+        },
+        {
+            method: 'PUT',
+            path: '/singles-private',
+            handler: 'user.singlesPrivateSet',
             config: { prefix: '' },
         },
         {

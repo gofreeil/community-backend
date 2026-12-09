@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { seedPGCampaigns } from './seeds/pg-campaigns';
 import { seedCriticismCities } from './seeds/criticism-cities';
+import { registerDbLimitGuard } from './utils/dbLimitGuard';
 
 async function runMigrations(strapi: Core.Strapi) {
   const db = strapi.db;
@@ -690,7 +691,10 @@ async function ensureGoogleProvider(strapi: Core.Strapi) {
 }
 
 export default {
-  register(/* { strapi }: { strapi: Core.Strapi } */) {},
+  register({ strapi }: { strapi: Core.Strapi }) {
+    // שדה string ארוך מ-255 הפיל כל כתיבה ב-500 גנרי — חותכים ורושמים ליומן (dbLimitGuard.ts)
+    registerDbLimitGuard(strapi);
+  },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
     await runMigrations(strapi);

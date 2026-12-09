@@ -89,4 +89,32 @@ export default factories.createCoreController(UID, ({ strapi }) => ({
             data: (entries ?? []).map((e: any) => ({ email: e.email ?? null, phone: e.phone ?? null })),
         };
     },
+    // POST /ch-charter-signatures/sync-signed - אתר-אחות (פנויים/פנויות) מדווח שמשתמש חתם
+    // על האמנה אצלו; מתעד חתימה גם כאן כדי שכל האתרים יציגו אותו כחתום. שרת-לשרת בלבד.
+    // אידמפוטנטי: אם כבר קיימת חתימה פעילה לאותו מייל/טלפון - לא יוצרים כפולה.
+    async syncSigned(ctx) {
+        if (!requireServerToken(ctx)) return ctx.forbidden('server-to-server token required');
+        const body = (ctx.request.body?.data ?? ctx.request.body ?? {}) as Record<string, unknown>;
+        const clean = (v: unknown) => (v == null ? '' : String(v).trim().slice(0, 200));
+        const name = clean(body.name);
+        const email = clean(body.email).toLowerCase();
+        const phone = clean(body.phone);
+        const city = clean(body.city);
+        if (!name || (!email && !phone)) return ctx.badRequest('name and email/phone required');
+
+        const or: any[] = [];
+        if (email) or.push({ email: { $eqi: email } });
+        if (phone) or.push({ phone });
+        const existing = await strapi.documents(UID).findMany({ filters: { $or: or }, limit: 5 });
+        // חתימה שנפסלה נשארת נפסלת - לא מחייים אותה בסנכרון
+        if (existing?.length) return void (ctx.body = { ok: true, created: false });
+
+        const created = await strapi.documents(UID).create({
+            data: {
+                name, email: email || null, phone: phone || null, city: city || null,
+                status: 'signed', signedDate: new Date().toISOString().slice(0, 10), acceptedTerms: true,
+            } as any,
+        });
+        ctx.body = { ok: true, created: true, documentId: (created as any)?.documentId };
+    },
 }));

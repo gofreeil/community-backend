@@ -18,6 +18,11 @@ export default {
             handler: 'ch-charter-signature.selfUpdate',
         },
         {
+            method: 'POST',
+            path: '/ch-charter-signatures/sync-signed',
+            handler: 'ch-charter-signature.syncSigned',
+        },
+        {
             method: 'GET',
             path: '/ch-charter-signatures/signed-contacts',
             handler: 'ch-charter-signature.signedContacts',

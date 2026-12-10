@@ -23,6 +23,17 @@ import {
     type InviteDenied,
     type InviteState,
 } from '../../../utils/externalInvite';
+import {
+    cleanCount,
+    cleanHours,
+    cleanHubUserId,
+    draftLink,
+    draftWarningLimits,
+    draftWarningText,
+    releaseDraftWarning,
+    reserveDraftWarning,
+    type DraftWarningDenied,
+} from '../../../utils/externalDraftWarning';
 import { sendSms, smsEnabled, smsProviderName, toMobileE164 } from '../../../utils/sms';
 
 declare const strapi: any;
@@ -32,6 +43,8 @@ const USED_CODES_KEY = 'external-sso-used-codes';
 const USED_CODES_LOCK_ID = 7_243_002; // מזהה נעילה ייעודי ל-pg_advisory_xact_lock
 const INVITES_KEY = 'external-sso-invites';
 const INVITES_LOCK_ID = 7_243_003;
+const DRAFT_WARNINGS_KEY = 'external-sso-draft-warnings';
+const DRAFT_WARNINGS_LOCK_ID = 7_243_004;
 const LOCK_TRIES = 5;
 const LOCK_RETRY_MS = 100;
 const BUSY = Symbol('busy');
@@ -100,16 +113,43 @@ async function useOnce(jti: string, exp: number): Promise<boolean> {
 }
 
 /**
- * קורא את מצב ההזמנות ומריץ עליו את fn; אם fn החזיר state - שומר אותו. תחת נעילה שלא מחכים לה:
+ * קורא מצב שמור (הזמנות / אזהרות טיוטה) ומריץ עליו את fn; אם fn החזיר state - שומר אותו. תחת נעילה שלא מחכים לה:
  * פרץ של בקשות במקביל מקבל BUSY ולא תופס חיבורים.
  */
-async function withInviteState<T>(fn: (raw: unknown) => { value: T; state?: InviteState }): Promise<T | typeof BUSY> {
-    return underLock(INVITES_LOCK_ID, false, async () => {
+async function withStoredState<T, S>(key: string, lockId: number, fn: (raw: unknown) => { value: T; state?: S }): Promise<T | typeof BUSY> {
+    return underLock(lockId, false, async () => {
         const store = strapi.store({ type: 'plugin', name: 'users-permissions' });
-        const out = fn(await store.get({ key: INVITES_KEY }));
-        if (out.state) await store.set({ key: INVITES_KEY, value: out.state });
+        const out = fn(await store.get({ key }));
+        if (out.state) await store.set({ key, value: out.state });
         return out.value;
     });
+}
+
+const withInviteState = <T>(fn: (raw: unknown) => { value: T; state?: InviteState }) => withStoredState(INVITES_KEY, INVITES_LOCK_ID, fn);
+
+/**
+ * שולח SMS ומחכה לספק זמן מוגבל. אחרי זה השליחה ממשיכה ברקע ('timeout'), ולכן מי שקורא לא משחרר את המכסה:
+ * ייתכן שה-SMS עוד ייצא.
+ */
+async function sendSmsWithTimeout(to: string, text: string): Promise<'sent' | 'timeout' | Error> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sending = sendSms(to, text).then(
+        () => 'sent' as const,
+        (e: unknown) => (e instanceof Error ? e : new Error(String(e))),
+    );
+    const outcome = await Promise.race([
+        sending,
+        new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), smsTimeoutMs()); }),
+    ]);
+    clearTimeout(timer);
+    return outcome;
+}
+
+/** הנייד של משתמש ביוצאים לחירות (E.164), אם יש לו נייד ישראלי והוא לא חסום */
+async function hubUserPhone(id: number): Promise<string | null> {
+    if (!id) return null;
+    const user = await strapi.db.query(USER).findOne({ where: { id }, select: ['phone', 'blocked'] });
+    return user && !user.blocked ? toMobileE164(user.phone) : null;
 }
 
 export default {
@@ -155,22 +195,12 @@ export default {
             return;
         }
 
-        // מחכים לספק זמן מוגבל. אחרי זה השליחה ממשיכה ברקע, ולכן הרישום נשאר: ייתכן שה-SMS עוד ייצא.
-        let timer: ReturnType<typeof setTimeout> | undefined;
         // ref: קוד ההזמנה של האתר (מי שנרשם דרך הקישור מחובר שם למזמין); רק הצורה שלו נבדקת כאן
         const link = inviteLink(invite.url, cleanInviteRef(req.data?.ref));
-        const sending = sendSms(to, inviteText(invite.name, cleanInviterName(req.data?.inviter), link)).then(
-            () => 'sent' as const,
-            (e: unknown) => (e instanceof Error ? e : new Error(String(e))),
-        );
-        const timeoutMs = smsTimeoutMs();
-        const outcome = await Promise.race([
-            sending,
-            new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), timeoutMs); }),
-        ]);
-        clearTimeout(timer);
+        // מחכים לספק זמן מוגבל. אחרי זה השליחה ממשיכה ברקע, ולכן הרישום נשאר: ייתכן שה-SMS עוד ייצא.
+        const outcome = await sendSmsWithTimeout(to, inviteText(invite.name, cleanInviterName(req.data?.inviter), link));
         if (outcome === 'timeout') {
-            strapi.log.warn(`${tag}: אין תשובה מספק ה-SMS אחרי ${timeoutMs / 1000} שניות`);
+            strapi.log.warn(`${tag}: אין תשובה מספק ה-SMS אחרי ${smsTimeoutMs() / 1000} שניות`);
             ctx.body = { ok: false, error: 'sms_pending' };
             return;
         }
@@ -182,6 +212,66 @@ export default {
             return;
         }
         strapi.log.info(`${tag}: נשלח via ${smsProviderName()}`);
+        ctx.body = { ok: true };
+    },
+
+    /**
+     * POST /api/external-sso/draft-warning { hubUserId?, phone?, count, hours, path } - האתר עומד למחוק טיוטות של משתמש
+     * (ב-TV: הקובץ הקודם של סרטון שנערך, אחרי שבוע), וה-SMS מזהיר אותו מראש, עם קישור לטיוטות באתר.
+     * הטקסט קבוע (utils/externalDraftWarning.ts). הנייד: של המשתמש ביוצאים לחירות, ואם אין - phone שהאתר שלח.
+     * תוצאה עסקית חוזרת תמיד ב-200: { ok } או { ok: false, error }. { check: true } רק מדווח אם השליחה זמינה.
+     */
+    async draftWarning(ctx: any) {
+        const req = signedRequest(ctx, 'draft-warning');
+        if (!req) return ctx.unauthorized('bad signature');
+        const site = req.site.invite; // שם האתר וכתובתו, כמו בהזמנות
+        const enabled = !!site && process.env.EXTERNAL_DRAFT_WARNING_ENABLED !== 'false' && smsEnabled() && !!secret();
+        if (req.data?.check === true) {
+            ctx.body = { ok: true, enabled, provider: smsProviderName() };
+            return;
+        }
+        if (!enabled) {
+            ctx.body = { ok: false, error: 'unavailable' };
+            return;
+        }
+        const count = cleanCount(req.data?.count);
+        const hours = cleanHours(req.data?.hours);
+        const link = draftLink(site.url, req.data?.path);
+        if (!count || !hours || !link) return ctx.badRequest('bad draft warning');
+
+        const hubId = cleanHubUserId(req.data?.hubUserId);
+        let to = await hubUserPhone(hubId);
+        if (!to) to = toMobileE164(typeof req.data?.phone === 'string' ? req.data.phone : '');
+        if (!isInvitablePhone(to)) {
+            ctx.body = { ok: false, error: 'no_phone' };
+            return;
+        }
+        const key = phoneKey(secret(), to);
+        const tag = `[external-draft-warning:${req.key}] ${hubId ? `hub user ${hubId}` : 'site phone'} → ${maskPhone(to)}`;
+        const at = Date.now();
+        const denied = await withStoredState<DraftWarningDenied | null, unknown>(DRAFT_WARNINGS_KEY, DRAFT_WARNINGS_LOCK_ID, (raw) => {
+            const r = reserveDraftWarning(raw, key, at, draftWarningLimits());
+            return 'error' in r ? { value: r.error } : { value: null, state: r.state };
+        });
+        if (denied) {
+            const error = denied === BUSY ? 'busy' : denied;
+            strapi.log.warn(`${tag}: לא נשלח (${error})`);
+            ctx.body = { ok: false, error };
+            return;
+        }
+        const outcome = await sendSmsWithTimeout(to, draftWarningText(site.name, count, hours, link));
+        if (outcome === 'timeout') {
+            strapi.log.warn(`${tag}: אין תשובה מספק ה-SMS אחרי ${smsTimeoutMs() / 1000} שניות`);
+            ctx.body = { ok: false, error: 'sms_pending' };
+            return;
+        }
+        if (outcome !== 'sent') {
+            strapi.log.error(`${tag}: שליחה נכשלה: ${outcome.message}`);
+            await withStoredState(DRAFT_WARNINGS_KEY, DRAFT_WARNINGS_LOCK_ID, (raw) => ({ value: null, state: releaseDraftWarning(raw, key, at, Date.now()) })).catch(() => undefined);
+            ctx.body = { ok: false, error: 'sms_failed' };
+            return;
+        }
+        strapi.log.info(`${tag}: נשלח via ${smsProviderName()} (${count} טיוטות, בעוד ${hours} שעות)`);
         ctx.body = { ok: true };
     },
 

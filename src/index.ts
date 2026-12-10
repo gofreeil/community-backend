@@ -389,6 +389,8 @@ const PERMISSIONS: Record<'public' | 'authenticated', string[]> = {
         // הרשמה (רק לשדות ריקים בחשבון שלו) - ראה api/external-sso
         'api::external-sso.external-sso.code',
         'api::external-sso.external-sso.myProfile',
+        // הכינוי של המשתמש עצמו (השם שמוצג בכל אתרי הרשת), נערך בפרופיל של יוצאים לחירות
+        'api::external-sso.external-sso.myNickname',
     ],
 };
 

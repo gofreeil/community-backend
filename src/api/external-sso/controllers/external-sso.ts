@@ -3,6 +3,7 @@ import {
     getExternalSite,
     isProviderAvatarUrl,
     isPublicName,
+    cleanNickname,
     readCode,
     toExternalUser,
     usersQuery,
@@ -336,5 +337,24 @@ export default {
         const saved = Object.keys(data); // לפני העדכון: Strapi מוסיף updatedAt לאותו אובייקט
         if (saved.length) await strapi.db.query(USER).update({ where: { id: user.id }, data });
         ctx.body = { ok: true, saved };
+    },
+
+    /**
+     * POST /api/external-sso/my-nickname { nickname } - המשתמש המחובר קובע את הכינוי שלו (השם שמוצג
+     * לאחרים בכל אתרי הרשת). ריק = מחיקת הכינוי. רק השדה הזה; עד 60 תווים (ארוך יותר נחתך ומדווח).
+     * כינוי עם אימייל או מספר טלפון נדחה (400, reason), כי הוא ציבורי.
+     */
+    async myNickname(ctx: any) {
+        const authed = ctx.state?.user;
+        if (!authed) return ctx.unauthorized('login required');
+        const body = (ctx.request.body ?? {}) as { nickname?: unknown };
+        const r = cleanNickname(body.nickname);
+        if (!('value' in r)) {
+            ctx.status = 400;
+            ctx.body = { ok: false, reason: r.reason };
+            return;
+        }
+        await strapi.db.query(USER).update({ where: { id: authed.id }, data: { nickname: r.value || null } });
+        ctx.body = { ok: true, nickname: r.value, truncated: r.truncated };
     },
 };

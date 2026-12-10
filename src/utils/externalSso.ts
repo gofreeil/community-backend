@@ -123,6 +123,23 @@ export function isPublicName(value: unknown): value is string {
     return !/^(credentials|google|facebook|apple|phone)_/i.test(v) && !/^[a-z][a-z0-9]*[_-]\d{5,}$/i.test(v);
 }
 
+export const NICKNAME_MAX = 60;
+
+/**
+ * כינוי שהמשתמש מקליד (ציבורי בכל אתרי הרשת): רווחים מכווצים, תווי בקרה מוסרים, עד 60 תווים.
+ * אימייל או מספר טלפון (7 ספרות ומעלה ברצף, גם עם רווחים / מקפים) נדחים.
+ */
+export function cleanNickname(value: unknown):
+    | { ok: true; value: string; truncated: boolean }
+    | { ok: false; reason: 'email' | 'phone' | 'invalid' } {
+    if (value !== undefined && value !== null && typeof value !== 'string') return { ok: false, reason: 'invalid' };
+    const v = String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (/\S+@\S+/.test(v)) return { ok: false, reason: 'email' };
+    if (/\d(?:[\s().+-]*\d){6,}/.test(v)) return { ok: false, reason: 'phone' };
+    const cut = Array.from(v).slice(0, NICKNAME_MAX).join('').trim();
+    return { ok: true, value: cut, truncated: cut.length < v.length };
+}
+
 /** שם משתמש שאתרי הרשת מייצרים מהאימייל (<לפני ה-@>_xxxx) חושף את הכתובת */
 function isEmailDerived(username: string, email: unknown): boolean {
     const local = String(email ?? '').split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 24);

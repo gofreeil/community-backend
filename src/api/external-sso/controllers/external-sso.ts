@@ -153,7 +153,53 @@ async function hubUserPhone(id: number): Promise<string | null> {
     return user && !user.blocked ? toMobileE164(user.phone) : null;
 }
 
+/** owner-report: לכל היותר 4 הודעות בשעה (זיכרון-תהליך; עם שני מופעים עד 8). */
+const ownerReportTimes: number[] = [];
+
 export default {
+    /**
+     * POST /api/external-sso/owner-report { text } - דוח קצר מאתר ברשת (למשל סיכום צופים של שידור ב-TV) ב-SMS
+     * למנהל-העל של הרשת בלבד (app_role super_admin, לכל היותר 3 נמענים). הטקסט חופשי (עד 600 תווים), אבל הנמען
+     * נקבע כאן ולא באתר, ולכן חתימה של אתר לא מאפשרת לשלוח הודעה למישהו אחר. 4 בשעה.
+     */
+    async ownerReport(ctx: any) {
+        const req = signedRequest(ctx, 'owner-report');
+        if (!req) return ctx.unauthorized('bad signature');
+        if (req.data?.check === true) {
+            ctx.body = { ok: true, enabled: smsEnabled(), provider: smsProviderName() };
+            return;
+        }
+        if (!smsEnabled()) {
+            ctx.body = { ok: false, error: 'unavailable' };
+            return;
+        }
+        const text = typeof req.data?.text === 'string' ? req.data.text.trim().slice(0, 600) : '';
+        if (!text) return ctx.badRequest('text required');
+        const now = Date.now();
+        while (ownerReportTimes.length && now - ownerReportTimes[0] > 3_600_000) ownerReportTimes.shift();
+        if (ownerReportTimes.length >= 4) {
+            ctx.body = { ok: false, error: 'rate_limited' };
+            return;
+        }
+        ownerReportTimes.push(now);
+        const rows = await strapi.db.query(USER).findMany({
+            where: { app_role: 'super_admin', blocked: false }, select: ['id', 'phone'], limit: 3,
+        });
+        let sent = 0;
+        for (const u of rows as { id: number; phone?: string | null }[]) {
+            const to = toMobileE164(u.phone ?? '');
+            if (!to) continue;
+            try {
+                await sendSms(to, text);
+                sent++;
+            } catch (e) {
+                strapi.log.error(`[external-owner-report:${req.key}] user ${u.id} failed: ${e instanceof Error ? e.message : e}`);
+            }
+        }
+        strapi.log.info(`[external-owner-report:${req.key}] ${text.length} chars, sent to ${sent} of ${rows.length}`);
+        ctx.body = sent ? { ok: true, sent } : { ok: false, error: 'no_phone' };
+    },
+
     /**
      * POST /api/external-sso/invite { phone, inviterId, inviter, client, ref } - משתמש באתר החיצוני מזמין חבר ב-SMS.
      * ה-SMS יוצא מכאן (utils/sms.ts); הטקסט והקישור קבועים, מהאתר מגיעים רק שם המזמין (מנוקה) וקוד ההזמנה שמצורף לקישור.

@@ -7,6 +7,7 @@ export default {
         { method: 'POST', path: '/external-sso/exchange', handler: 'external-sso.exchange', config: { auth: false } },
         { method: 'POST', path: '/external-sso/invite', handler: 'external-sso.invite', config: { auth: false } },
         { method: 'POST', path: '/external-sso/draft-warning', handler: 'external-sso.draftWarning', config: { auth: false } },
+        { method: 'POST', path: '/external-sso/owner-report', handler: 'external-sso.ownerReport', config: { auth: false } },
         { method: 'POST', path: '/external-sso/code', handler: 'external-sso.code' },
         { method: 'POST', path: '/external-sso/my-profile', handler: 'external-sso.myProfile' },
         { method: 'POST', path: '/external-sso/my-nickname', handler: 'external-sso.myNickname' },

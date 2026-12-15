@@ -236,6 +236,8 @@
 
   // ---------------------------------------------------------------- זיהוי סופר-אדמין
   function checkMe() {
+    // "התחבר כ…" (צפייה בשם אדם אחר / אורח, עוגיית view_as_on): רואים את האתר בדיוק כמו אצלו/ה — בלי ⚙️
+    if (/(?:^|;\s*)view_as_on=/.test(document.cookie)) return Promise.resolve(null);
     var cached = ssGet(ME_KEY);
     if (cached) {
       try {

@@ -13,6 +13,7 @@
 // הצהרה מקומית ל-global של Strapi — עצמאית מהטיפוסים של @strapi/strapi
 // (noEmitOnError=true בבילד; שגיאת קומפילציה הייתה תוקעת את ה-auto-deploy)
 import { installAccountRecovery } from '../../utils/accountRecovery';
+import { toMobileE164 } from '../../utils/sms';
 import { randomUUID } from 'node:crypto';
 
 declare const strapi: any;
@@ -104,8 +105,40 @@ export default (plugin: any) => {
                 username: u.username,
                 nickname: u.nickname,
                 app_role: u.app_role ?? 'user',
+                // הנייד שאליו יוצא SMS על כל שאלה חדשה (utils/adminSms) — בלעדיו האדמין
+                // מקבל רק לתיבה, והפאנל צריך להראות את זה לסופר-אדמין
+                phone: u.phone ?? '',
             })),
         };
+    };
+
+    // POST /api/ch-admins/set-phone { email, phone } — הסופר-אדמין שומר נייד לאדמין,
+    // כדי שה-SMS על שאלה חדשה יגיע אליו. בלי נייד בפרופיל utils/adminSms מדלג בשקט,
+    // ולאדמין אין באתר שדה טלפון משלו. מנרמל ל-05XXXXXXXX; phone ריק מוחק.
+    plugin.controllers.user.chAdminSetPhone = async (ctx: any) => {
+        if (!isSuperAdminUser(ctx.state?.user)) return ctx.forbidden('סופר-אדמין בלבד');
+        const body = (ctx.request.body ?? {}) as any;
+        const email = String(body.email ?? '').trim().toLowerCase();
+        const raw = String(body.phone ?? '').slice(0, 60).trim();
+        if (!email) return ctx.badRequest('email חסר');
+        let phone: string | null = null;
+        if (raw) {
+            const e164 = toMobileE164(raw);
+            if (!e164) {
+                return ctx.badRequest('המספר לא נראה כמו נייד ישראלי. SMS יוצא רק לנייד, למשל 050-1234567 או ‎+972 50-123-4567');
+            }
+            phone = '0' + e164.slice(4);
+        }
+        const user = await strapi.db.query('plugin::users-permissions.user').findOne({
+            where: { email: { $eqi: email } },
+        });
+        if (!user) return ctx.notFound('משתמש עם המייל הזה לא נמצא');
+        await strapi.db.query('plugin::users-permissions.user').update({
+            where: { id: user.id },
+            data: { phone },
+        });
+        strapi.log.info(`[ch-admins] set-phone user=${user.id} has_phone=${!!phone}`);
+        ctx.body = { ok: true, data: { id: user.id, email: user.email, phone: phone ?? '' } };
     };
 
     // GET /api/ch-users?scope=community|others — רשימת הרשומים לפאנל (סופר-אדמין בלבד).
@@ -786,6 +819,12 @@ export default (plugin: any) => {
             method: 'POST',
             path: '/ch-admins/set-role',
             handler: 'user.chAdminSetRole',
+            config: { prefix: '' },
+        },
+        {
+            method: 'POST',
+            path: '/ch-admins/set-phone',
+            handler: 'user.chAdminSetPhone',
             config: { prefix: '' },
         },
         {

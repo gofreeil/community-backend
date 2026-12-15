@@ -315,6 +315,7 @@ const PERMISSIONS: Record<'public' | 'authenticated', string[]> = {
         // ניהול אדמיני תוכן ע"י סופר-אדמין; אכיפת תפקיד ב-controller
         'plugin::users-permissions.user.chAdminList',
         'plugin::users-permissions.user.chAdminSetRole',
+        'plugin::users-permissions.user.chAdminSetPhone',
         // רשימת כל הרשומים לפאנל הניהול; אכיפת סופר-אדמין ב-controller
         'plugin::users-permissions.user.chUserList',
         // סימון אתר-ההרשמה של המשתמש הנוכחי (כל משתמש מחובר, לחשבונו בלבד)

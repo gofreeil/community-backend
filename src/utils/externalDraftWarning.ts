@@ -62,8 +62,13 @@ export function draftLink(siteUrl: string, path: unknown): string {
     return origin + path;
 }
 
-export function draftWarningText(siteName: string, count: number, hours: number, link: string): string {
+/** publish = פוסט שלא פורסם (הפעולה: להחליף סטטוס); אחרת טיוטת המקור של סרטון שנערך (הפעולה: להוריד) */
+export function draftWarningText(siteName: string, count: number, hours: number, link: string, publish = false): string {
     const when = `בעוד ${hours} שעות`;
+    if (publish) {
+        const you = count === 1 ? 'יש לך פוסט בסטטוס טיוטה. יש להחליף לו סטטוס, אחרת הוא יימחק' : `יש לך ${count} פוסטים בסטטוס טיוטה. יש להחליף להם סטטוס, אחרת הם יימחקו`;
+        return `${siteName}: המערכת מבצעת אופטימיזציה, ולכן פוסטים בסטטוס טיוטה לא נשארים באתר. ${you} ${when}:\n${link}`;
+    }
     const what = count === 1
         ? `סרטון בסטטוס טיוטא בערוץ שלך יימחק מהאתר ${when}. עליך להורידו ולאכסנו מחוץ לאתר:`
         : `${count} סרטונים בסטטוס טיוטא בערוץ שלך יימחקו מהאתר ${when}. עליך להוריד אותם ולאכסן אותם מחוץ לאתר:`;

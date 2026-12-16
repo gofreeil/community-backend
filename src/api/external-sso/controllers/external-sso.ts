@@ -1,9 +1,12 @@
+import { randomBytes } from 'crypto';
 import {
     createCode,
     getExternalSite,
     isProviderAvatarUrl,
     isPublicName,
+    cleanLinkEmail,
     cleanNickname,
+    linkUsername,
     readCode,
     toExternalUser,
     usersQuery,
@@ -146,11 +149,20 @@ async function sendSmsWithTimeout(to: string, text: string): Promise<'sent' | 't
     return outcome;
 }
 
-/** הנייד של משתמש ביוצאים לחירות (E.164), אם יש לו נייד ישראלי והוא לא חסום */
+/** הנייד של משתמש ביוצאים לחירות (E.164), אם יש לו נייד ישראלי והוא לא חסום. בלי נייד בפרופיל: הנייד שלו ברשימת אדמיני הרשת */
 async function hubUserPhone(id: number): Promise<string | null> {
     if (!id) return null;
-    const user = await strapi.db.query(USER).findOne({ where: { id }, select: ['phone', 'blocked'] });
-    return user && !user.blocked ? toMobileE164(user.phone) : null;
+    const user = await strapi.db.query(USER).findOne({ where: { id }, select: ['phone', 'email', 'blocked'] });
+    if (!user || user.blocked) return null;
+    const own = toMobileE164(user.phone);
+    const email = String(user.email ?? '').trim().toLowerCase();
+    if (own || !email) return own;
+    const admins = (await strapi.store({ type: 'plugin', name: 'users-permissions' }).get({ key: 'gofreeil-site-admins' })) ?? {};
+    for (const a of Object.values(admins) as any[]) {
+        const to = String(a?.adminEmail ?? '').trim().toLowerCase() === email ? toMobileE164(a?.phone) : null;
+        if (to) return to;
+    }
+    return null;
 }
 
 /** owner-report: לכל היותר 4 הודעות בשעה (זיכרון-תהליך; עם שני מופעים עד 8). */
@@ -306,7 +318,7 @@ export default {
             ctx.body = { ok: false, error };
             return;
         }
-        const outcome = await sendSmsWithTimeout(to, draftWarningText(site.name, count, hours, link));
+        const outcome = await sendSmsWithTimeout(to, draftWarningText(site.name, count, hours, link, req.data?.kind === 'publish'));
         if (outcome === 'timeout') {
             strapi.log.warn(`${tag}: אין תשובה מספק ה-SMS אחרי ${smsTimeoutMs() / 1000} שניות`);
             ctx.body = { ok: false, error: 'sms_pending' };
@@ -320,6 +332,46 @@ export default {
         }
         strapi.log.info(`${tag}: נשלח via ${smsProviderName()} (${count} טיוטות, בעוד ${hours} שעות)`);
         ctx.body = { ok: true };
+    },
+
+    /**
+     * POST /api/external-sso/link { email, name?, create? } - הכיוון ההפוך ל-users: נרשם באתר החיצוני (אימייל שאומת שם)
+     * ← המשתמש שלו ביוצאים לחירות. create: אין כזה - נפתח לו חשבון. מחזיר { ok, id, created } או { ok: false, error }.
+     * לא מחזיר פרטים על המשתמש, והמזהה לא מכניס לשום חשבון: האתר משתמש בו לפנייה אליו (SMS) בלבד.
+     */
+    async link(ctx: any) {
+        const req = signedRequest(ctx, 'link');
+        if (!req) return ctx.unauthorized('bad signature');
+        const email = cleanLinkEmail(req.data?.email);
+        if (!email) return ctx.badRequest('bad email');
+        // $eqi הוא LIKE (הקו התחתון הוא תו כללי), ולכן משווים שוב במדויק
+        const rows = await strapi.db.query(USER).findMany({ where: { email: { $eqi: email } }, orderBy: { createdAt: 'asc' }, limit: 20, select: ['id', 'email', 'blocked'] });
+        const same = (rows as any[]).filter((u) => String(u.email ?? '').trim().toLowerCase() === email);
+        if (same.length) {
+            const user = same.find((u) => !u.blocked);
+            ctx.body = user ? { ok: true, id: user.id, created: false } : { ok: false, error: 'blocked' };
+            return;
+        }
+        if (req.data?.create !== true) {
+            ctx.body = { ok: false, error: 'not_found' };
+            return;
+        }
+        const role = await strapi.db.query('plugin::users-permissions.role').findOne({ where: { type: 'authenticated' } });
+        const name = cleanNickname(req.data?.name);
+        const user = await strapi.plugin('users-permissions').service('user').add({
+            username: linkUsername(email),
+            email,
+            password: randomBytes(24).toString('hex'),
+            provider: 'local',
+            confirmed: true,
+            blocked: false,
+            role: role?.id,
+            nickname: name.ok && isPublicName(name.value) ? name.value : null,
+            app_role: 'user',
+            registered_site: req.key,
+        });
+        strapi.log.info(`[external-link:${req.key}] created hub user ${user.id}`);
+        ctx.body = { ok: true, id: user.id, created: true };
     },
 
     /** POST /api/external-sso/users - דף נרשמים לפתיחת חשבונות באתר החיצוני */

@@ -123,6 +123,18 @@ export function isPublicName(value: unknown): value is string {
     return !/^(credentials|google|facebook|apple|phone)_/i.test(v) && !/^[a-z][a-z0-9]*[_-]\d{5,}$/i.test(v);
 }
 
+/** אימייל אמיתי ותקין מאתר חיצוני (לא הכתובת הסינתטית של נרשם בטלפון), באותיות קטנות; '' = לא תקין */
+export function cleanLinkEmail(value: unknown): string {
+    const v = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return v.length <= 254 && /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(v) && !v.endsWith(PHONE_EMAIL_DOMAIN) ? v : '';
+}
+
+/** שם משתמש פנימי באותו מבנה שאתרי הרשת מייצרים (isEmailDerived), כדי ש-publicName לא יציג אותו */
+export function linkUsername(email: string): string {
+    const local = email.split('@')[0].replace(/[^a-z0-9_]/g, '_').slice(0, 24);
+    return `${local}_${randomBytes(2).toString('hex')}`;
+}
+
 export const NICKNAME_MAX = 60;
 
 /**

@@ -33,7 +33,7 @@ import {
     cleanHubUserId,
     draftLink,
     draftWarningLimits,
-    draftWarningText,
+    aiReadyText, draftWarningText,
     releaseDraftWarning,
     reserveDraftWarning,
     type DraftWarningDenied,
@@ -318,7 +318,9 @@ export default {
             ctx.body = { ok: false, error };
             return;
         }
-        const outcome = await sendSmsWithTimeout(to, draftWarningText(site.name, count, hours, link, req.data?.kind === 'publish'));
+        const outcome = await sendSmsWithTimeout(to, req.data?.kind === 'ai-ready'
+            ? aiReadyText(site.name, link)
+            : draftWarningText(site.name, count, hours, link, req.data?.kind === 'publish'));
         if (outcome === 'timeout') {
             strapi.log.warn(`${tag}: אין תשובה מספק ה-SMS אחרי ${smsTimeoutMs() / 1000} שניות`);
             ctx.body = { ok: false, error: 'sms_pending' };

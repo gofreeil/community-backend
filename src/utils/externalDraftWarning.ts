@@ -62,6 +62,11 @@ export function draftLink(siteUrl: string, path: unknown): string {
     return origin + path;
 }
 
+/** ai-ready = בקשת עריכה שחיכתה בתור (בגלל עומס) בוצעה */
+export function aiReadyText(siteName: string, link: string): string {
+    return `${siteName}: בקשת העריכה שלך בסטודיו בוצעה. כנס להפעיל אותה (נשמרת 48 שעות):\n${link}`;
+}
+
 /** publish = פוסט שלא פורסם (הפעולה: להחליף סטטוס); אחרת טיוטת המקור של סרטון שנערך (הפעולה: להוריד) */
 export function draftWarningText(siteName: string, count: number, hours: number, link: string, publish = false): string {
     const when = `בעוד ${hours} שעות`;

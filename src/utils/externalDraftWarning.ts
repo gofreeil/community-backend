@@ -67,6 +67,13 @@ export function aiReadyText(siteName: string, link: string): string {
     return `${siteName}: בקשת העריכה שלך בסטודיו בוצעה. כנס להפעיל אותה (נשמרת 48 שעות):\n${link}`;
 }
 
+/** post-fee = פוסט עסקי שהסורק הסתיר (count = המחיר ב-₪); post-pay = ההנהלה חוזרת להשלים את העסקה */
+export function postFeeText(siteName: string, kind: 'post-fee' | 'post-pay', price: number, link: string): string {
+    return kind === 'post-pay'
+        ? `${siteName}: ההנהלה חוזרת אליך להשלמת העסקה: הצגת הפוסט העסקי שלך עולה ${price} ₪. הפרטים והצעדים הבאים:\n${link}`
+        : `${siteName}: הפוסט שלך נראה כפוסט עסקי ולכן הוא מוסתר עד אישור ההנהלה. הצגתו עולה ${price} ₪. השאר פרטים ונחזור אליך להשלמת העסקה:\n${link}`;
+}
+
 /** publish = פוסט שלא פורסם (הפעולה: להחליף סטטוס); אחרת טיוטת המקור של סרטון שנערך (הפעולה: להוריד) */
 export function draftWarningText(siteName: string, count: number, hours: number, link: string, publish = false): string {
     const when = `בעוד ${hours} שעות`;

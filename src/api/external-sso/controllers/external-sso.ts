@@ -320,7 +320,7 @@ export default {
         }
         const outcome = await sendSmsWithTimeout(to, req.data?.kind === 'ai-ready'
             ? aiReadyText(site.name, link)
-            : req.data?.kind === 'post-fee' || req.data?.kind === 'post-pay'
+            : req.data?.kind === 'post-fee' || req.data?.kind === 'post-pay' || req.data?.kind === 'post-lead'
             ? postFeeText(site.name, req.data.kind, count, link)
             : draftWarningText(site.name, count, hours, link, req.data?.kind === 'publish'));
         if (outcome === 'timeout') {

@@ -68,7 +68,11 @@ export function aiReadyText(siteName: string, link: string): string {
 }
 
 /** post-fee = פוסט עסקי שהסורק הסתיר (count = המחיר ב-₪); post-pay = ההנהלה חוזרת להשלים את העסקה */
-export function postFeeText(siteName: string, kind: 'post-fee' | 'post-pay', price: number, link: string): string {
+export function postFeeText(siteName: string, kind: 'post-fee' | 'post-pay' | 'post-lead', price: number, link: string): string {
+    // post-lead = להנהלה: בעל פוסט עסקי השאיר פרטים וממתין לחזרה
+    if (kind === 'post-lead') {
+        return `${siteName}: משתמש השאיר פרטים על פוסט עסקי (${price} ₪) וממתין שתחזרו אליו:\n${link}`;
+    }
     return kind === 'post-pay'
         ? `${siteName}: ההנהלה חוזרת אליך להשלמת העסקה: הצגת הפוסט העסקי שלך עולה ${price} ₪. הפרטים והצעדים הבאים:\n${link}`
         : `${siteName}: הפוסט שלך נראה כפוסט עסקי ולכן הוא מוסתר עד אישור ההנהלה. הצגתו עולה ${price} ₪. השאר פרטים ונחזור אליך להשלמת העסקה:\n${link}`;

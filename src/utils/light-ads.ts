@@ -8,7 +8,8 @@ import { createHash } from 'crypto';
 
 const STUB = 'data:';
 
-function lighten(ad: any) {
+/** מחליף כל data: URI ברשומה ב-'data:', ומוסיף img_version = חותם התוכן שלהם */
+export function lighten(ad: any) {
   const hash = createHash('sha1');
   const strip = (v: any): any => {
     if (typeof v === 'string' && v.startsWith('data:')) {

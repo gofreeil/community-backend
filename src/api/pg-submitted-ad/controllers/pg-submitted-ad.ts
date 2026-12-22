@@ -14,6 +14,9 @@
  */
 
 import { factories } from '@strapi/strapi';
+import { createLightAds } from '../../../utils/light-ads';
+
+const UID = 'api::pg-submitted-ad.pg-submitted-ad';
 
 /** בקשה מהשרת עצמו (API token) או מסופר-אדמין מחובר */
 function isTrusted(ctx: any): boolean {
@@ -26,18 +29,27 @@ function canModerate(ctx: any): boolean {
   return isTrusted(ctx) || ctx?.state?.user?.app_role === 'neighborhood_admin';
 }
 
-export default factories.createCoreController('api::pg-submitted-ad.pg-submitted-ad', () => ({
-  async update(ctx) {
-    if (!canModerate(ctx)) {
-      return ctx.forbidden('רק אדמין רשאי לאשר או לדחות פרסומת');
-    }
-    return await super.update(ctx);
-  },
+export default factories.createCoreController(UID, ({ strapi }) => {
+  const lightAds = createLightAds(strapi, UID);
+  return {
+    // GET /pg-submitted-ads?light=1 — המאושרות בלי תמונות (ראה utils/light-ads)
+    async find(ctx) {
+      if (ctx.query.light !== '1') return super.find(ctx);
+      return { data: await lightAds((full) => this.sanitizeOutput(full, ctx)) };
+    },
 
-  async delete(ctx) {
-    if (!isTrusted(ctx)) {
-      return ctx.forbidden('רק super_admin רשאי למחוק פרסומת');
-    }
-    return await super.delete(ctx);
-  },
-}));
+    async update(ctx) {
+      if (!canModerate(ctx)) {
+        return ctx.forbidden('רק אדמין רשאי לאשר או לדחות פרסומת');
+      }
+      return await super.update(ctx);
+    },
+
+    async delete(ctx) {
+      if (!isTrusted(ctx)) {
+        return ctx.forbidden('רק super_admin רשאי למחוק פרסומת');
+      }
+      return await super.delete(ctx);
+    },
+  };
+});

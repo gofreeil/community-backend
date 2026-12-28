@@ -16,12 +16,11 @@
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { currentUser } from '../../../utils/cookieUser';
 import { isPrivilegedUser } from '../../../utils/crAccess';
 
 const ITEM = 'api::item.item';
-const USER = 'plugin::users-permissions.user';
 const CATEGORY = 'site_texts';
-const AUTH_COOKIE = 'gofreeil-auth';
 const EDIT_COOKIE = 'gf-site-edit';
 const EDIT_TTL_SEC = 12 * 60 * 60;
 const STEP_SECONDS = 30;
@@ -92,21 +91,6 @@ const sign = (payload: string) => createHmac('sha256', `site-edit:${secret()}`).
 // ---------------------------------------------------------------------------
 // זיהוי
 // ---------------------------------------------------------------------------
-
-/** המשתמש המחובר: עוגייה משותפת (httpOnly) או Bearer. null = אורח / טוקן פגום / חסום. */
-async function currentUser(ctx: any): Promise<any | null> {
-  const header = String(ctx.request.header?.authorization ?? '');
-  const token = ctx.cookies.get(AUTH_COOKIE) || (header.startsWith('Bearer ') ? header.slice(7).trim() : '');
-  if (!token) return null;
-  try {
-    const payload = await strapi.plugin('users-permissions').service('jwt').verify(token);
-    if (!payload?.id) return null;
-    const user = await strapi.db.query(USER).findOne({ where: { id: payload.id } });
-    return user && !user.blocked ? user : null;
-  } catch {
-    return null;
-  }
-}
 
 /** האם עוגיית העריכה (אחרי קוד Authenticator) תקפה ושייכת למשתמש הזה */
 function editVerified(ctx: any, user: any): boolean {

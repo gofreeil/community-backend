@@ -243,7 +243,7 @@ interface AdminUserRow {
 }
 
 /** שולף את הנמען לפי מזהה Strapi מספרי או לפי external_id/אימייל (ה-user_id של items) */
-async function resolveUser(ref: { userId?: number | string | null; externalId?: string | null }): Promise<AdminUserRow | null> {
+export async function resolveUser(ref: { userId?: number | string | null; externalId?: string | null }): Promise<AdminUserRow | null> {
     const or: Record<string, unknown>[] = [];
     if (ref.userId != null && ref.userId !== '') {
         const n = Number(ref.userId);

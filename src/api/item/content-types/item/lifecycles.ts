@@ -15,6 +15,8 @@
 // ─────────────────────────────────────────────────────────────
 
 import { COMMUNITY_SITE_URL, extractLink, notifyAdminBySms, oneLine } from '../../../../utils/adminSms';
+import { pushInbox } from '../../../../utils/pushInbox';
+import { networkHost } from '../../../../utils/webPush';
 
 // יעד ברירת מחדל לפי סוג ההתראה (זהה ל-MSG_TYPE_LINKS באתר) — כדי שהקישור ב-SMS יוביל ישר למסך האישור
 const TYPE_LINKS: Record<string, string> = {
@@ -59,7 +61,7 @@ function isRepublish(createdAt: unknown): boolean {
 export default {
     async afterCreate(event: any) {
         const r = event?.result as
-            | { category?: string; user_id?: string | null; label?: string; description?: string; icon?: string; extra_fields?: unknown; createdAt?: unknown }
+            | { id?: number; documentId?: string; category?: string; user_id?: string | null; label?: string; description?: string; icon?: string; extra_fields?: unknown; createdAt?: unknown }
             | undefined;
         if (!r || !INBOX_CATEGORIES.has(String(r.category ?? ''))) return;
         if (isRepublish(r.createdAt)) return;
@@ -80,6 +82,15 @@ export default {
             const link = path
                 ? `${site.origin}${path}`
                 : (extractLink(r.description ?? '', site.origin) ?? (site.own ? `${site.origin}/messages` : site.origin));
+            // כל נמען, לא רק מנהל: התראה לטלפון במכשירים שהפעיל. הודעה שנוצרה "נקראה" (העתק לשולח) לא מתריעה
+            if ((ef as { read?: unknown } | null)?.read !== true) {
+                const push = { key: r.documentId ?? `id${r.id}`, userId: uid, label, link: networkHost(ef?.link) ? String(ef?.link) : link };
+                // אחרי ה-commit, כמו ב-message: שאילתה על טרנזקציה שנסגרה נופלת
+                await strapi.db.transaction(async ({ onCommit }) => {
+                    onCommit(() => setImmediate(() => pushInbox(push).catch((err) =>
+                        strapi.log.warn(`[push] inbox failed: ${err instanceof Error ? err.message : String(err)}`))));
+                });
+            }
             await notifyAdminBySms({ externalId: uid, title, link, source: 'item', category: r.category, efType });
         } catch (err) {
             strapi.log.warn(`[item] admin SMS hook failed: ${err instanceof Error ? err.message : String(err)}`);

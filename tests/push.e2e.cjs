@@ -1,7 +1,8 @@
 // התראות לטלפון, מקצה לקצה בלי לגעת בייצור: Strapi מקומי על SQLite זמני, אתר מדומה של הרשת ב-HTTPS מקומי, ו-Edge אמיתי
 // שנרשם אצל שירות ההתראות של מיקרוסופט. הודעה נכנסת לתיבה ומגיעה לדפדפן.
 //   1. מריצים Strapi: DATABASE_CLIENT=sqlite DATABASE_FILENAME=.tmp/pushtest.db HOST=127.0.0.1 PORT=1455 JWT_SECRET=local-test-secret
-//      ADMIN_SMS_ENABLED=false (+ APP_KEYS, API_TOKEN_SALT, ADMIN_JWT_SECRET, TRANSFER_TOKEN_SALT) npx strapi start (API_TOKEN_SALT=x1)
+//      SMSGATE_LOGIN=x SMSGATE_PASSWORD=x NODE_OPTIONS="--require ./tests/sms-stub.cjs" SMS_STUB=.tmp/sms.log
+//      (ה-stub עוצר כל SMS אמיתי וכותב אותו לקובץ) (+ APP_KEYS, API_TOKEN_SALT, ADMIN_JWT_SECRET, TRANSFER_TOKEN_SALT) npx strapi start (API_TOKEN_SALT=x1)
 //   2. NODE_PATH=<תיקייה עם puppeteer-core> node tests/push.e2e.cjs <תיקיית צילומים ותעודה: key.pem, cert.pem>
 const https = require('https'), http = require('http'), fs = require('fs'), crypto = require('crypto'), path = require('path');
 const puppeteer = require('puppeteer-core');
@@ -49,6 +50,12 @@ const post = (p, body, headers) => fetch(`http://127.0.0.1:${STRAPI}/api/push/${
   await new Promise((r) => server.listen(PORT, r));
   const uid = user('push-test@example.com'), other = user('push-other@example.com');
   db.exec('delete from push_subscriptions');
+  const SMS = path.join(__dirname, '..', '.tmp/sms.log'), smsLog = () => (fs.existsSync(SMS) ? fs.readFileSync(SMS, 'utf8').trim().split('\n').filter(Boolean) : []);
+  fs.rmSync(SMS, { force: true });
+  db.prepare("update up_users set phone = '050-123-4567', alerts_off = 0, app_role = 'user' where id = ?").run(uid);
+  db.prepare("update up_users set phone = null, alerts_off = 0 where id = ?").run(other);
+  const off = () => db.prepare('select alerts_off from up_users where id = ?').get(uid).alerts_off;
+  const sms = (message, extra) => fetch(`http://127.0.0.1:${STRAPI}/api/admin/sms/send`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + API }, body: JSON.stringify({ message, recipients: [{ phone: '0501234567' }], ...extra }) }).then((r) => r.json());
   const token = (id) => jwt.sign({ id }, 'local-test-secret', { expiresIn: '1h' });
   const net = { Origin: 'https://singles.gofreeil.com', 'X-Requested-With': 'gf-push' };
   ok((await post('on', {}, net)).status === 401, 'guest is told to sign in');
@@ -57,7 +64,7 @@ const post = (p, body, headers) => fetch(`http://127.0.0.1:${STRAPI}/api/push/${
   ok((await post('on', { endpoint: 'https://127.0.0.1/x', p256dh: 'a', auth: 'b' }, { ...net, Authorization: 'Bearer ' + token(uid) })).status === 400, 'a made-up address refused');
 
   const browser = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true, userDataDir: path.join(OUT, 'edge-' + Date.now()),
-    args: ['--no-first-run', '--ignore-certificate-errors', `--host-resolver-rules=MAP *.gofreeil.com 127.0.0.1`] });
+    args: ['--no-first-run', '--ignore-certificate-errors', '--mute-audio', `--host-resolver-rules=MAP *.gofreeil.com 127.0.0.1`] });
   try {
     const cookie = (id) => ({ name: 'gofreeil-auth', value: token(id), domain: '.gofreeil.com', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' });
     const ctx = browser.defaultBrowserContext(), errors = [];
@@ -98,13 +105,37 @@ const post = (p, body, headers) => fetch(`http://127.0.0.1:${STRAPI}/api/push/${
     const net2 = await until(async () => { const s = await shown(second); return s.length && s; });
     ok(net2?.[0].body === 'המודעה אושרה' && net2[0].url === 'https://community.gofreeil.com/profile#my-ads', 'an alert of another site arrives with its own link', net2);
 
+    // SMS: מחשב לא מחליף אותו, טלפון עם האפליקציה כן
+    ok((await sms('בדיקה 1')).results?.[0].ok && smsLog().length === 1, 'alerts only on a computer: the SMS still goes out', smsLog());
+    const ua = db.prepare('select user_agent from push_subscriptions limit 1').get().user_agent;
+    db.prepare("update push_subscriptions set user_agent = 'Mozilla/5.0 (Linux; Android 14; Pixel 8)'").run();
+    ok((await sms('יש לך תשובה:\nhttps://singles.gofreeil.com/x')).results?.[0].ok && smsLog().length === 1, 'the app is on the phone: no SMS');
+    const inst = await until(async () => (await shown(page)).find((n) => n.body === 'יש לך תשובה:'));
+    ok(inst?.url === 'https://singles.gofreeil.com/x', 'the same text came as an alert instead', inst);
+    await sms('כבר בתיבה', { inbox: true }); await sleep(2000);
+    ok(smsLog().length === 1 && !(await shown(page)).some((n) => /כבר בתיבה/.test(n.body)), 'a message that is also in the inbox does not ring twice');
+    db.prepare("update up_users set app_role = 'super_admin' where id = ?").run(uid);
+    await send({ category: 'admin_alert', label: 'התראת ניהול א' }); await sleep(1500);
+    ok(smsLog().length === 1, 'admin with the app: no SMS');
+    db.prepare('update push_subscriptions set user_agent = ?').run(ua);
+    await send({ category: 'admin_alert', label: 'התראת ניהול ב' });
+    ok(await until(() => smsLog().length === 2), 'admin without the app: SMS');
+
     await page.bringToFront(); // בלשונית שברקע הסקריפט ממתין
-    await page.evaluate(() => document.querySelector('gf-push button').click());
-    ok(await until(() => rows().length === 1), 'switch off removes the device');
-    await page.reload(); await sleep(2000);
-    ok(rows().length === 1 && /הפעלה/.test(await text(page)), 'stays off after a reload');
-    await page.evaluate(() => { document.querySelector('gf-push button').click(); });
-    ok(await until(() => rows().length === 2), 'switch on again');
+    const flip = (p) => p.evaluate(() => document.querySelector('gf-push [role=switch]').click());
+    const isOn = (p) => p.$eval('gf-push [role=switch]', (e) => e.getAttribute('aria-checked'));
+    ok(await isOn(page) === 'true', 'the switch is on by default');
+    await flip(page);
+    ok(await until(() => off() === 1), 'switch off is saved on the account');
+    const before = (await shown(page)).length;
+    await send({ label: 'לא אמור להגיע', category: 'admin_alert' });
+    const r3 = await sms('לא אמור לצאת'); await sleep(2500);
+    ok(r3.results?.[0].ok === false && smsLog().length === 2 && (await shown(page)).length === before, 'off: no alert and no SMS', [r3, smsLog().length]);
+    await page.reload();
+    ok(await until(async () => (await page.$('gf-push [role=switch]')) && (await isOn(page)) === 'false' && /בלי SMS/.test(await text(page))), 'stays off after a reload', await text(page));
+    await flip(page);
+    ok(await until(() => off() === 0), 'switch on again');
+    db.prepare("update up_users set app_role = 'user' where id = ?").run(uid);
     ok(await until(async () => (await shown(page)).some((n) => /ההתראות פועלות/.test(n.body))), 'the first alert says it works');
     await browser.setCookie(cookie(other));
     await page.reload();
@@ -112,6 +143,15 @@ const post = (p, body, headers) => fetch(`http://127.0.0.1:${STRAPI}/api/push/${
     await browser.setCookie({ ...cookie(uid), value: '', expires: 1 });
     await page.reload();
     ok(await until(() => !rows().some((r) => r.site === 'singles.gofreeil.com')), 'signed out: alerts stop');
+    // הצליל: האתר פתוח ונגעו בו = הצליל שלנו וההתראה שקטה
+    await browser.setCookie(cookie(uid));
+    await page.reload();
+    ok(await until(() => page.evaluate(() => !!window.gfSounds)), 'the sounds are loaded');
+    await page.evaluate(() => { window.__rang = []; const p = window.gfSounds.play; window.gfSounds.play = (c, id) => { window.__rang.push(id); return p(c, id); }; });
+    await page.click('h3');
+    await send({ label: 'עם צליל', extra_fields: { link: '/x', site_url: 'https://singles.gofreeil.com' } });
+    const loud = await until(() => page.evaluate(async () => (await (await navigator.serviceWorker.getRegistration('/')).getNotifications()).filter((n) => n.body === 'עם צליל').map((n) => n.silent)[0] ?? null));
+    ok(loud === true && await page.evaluate(() => window.__rang[0] === window.gfSounds.def && window.__rang.length === 1), 'site open: our sound once, and the alert itself is silent', loud);
     ok(errors.length === 0, 'no errors in the page', errors);
 
     // הטלפון המדומה: אפליקציה מותקנת, 390, מגע
@@ -126,7 +166,7 @@ const post = (p, body, headers) => fetch(`http://127.0.0.1:${STRAPI}/api/push/${
         if (o.none) { delete window.PushManager; return; }
         let perm = o.permission || 'default';
         Object.defineProperty(Notification, 'permission', { get: () => perm });
-        Notification.requestPermission = async () => { perm = 'granted'; return perm; };
+        Notification.requestPermission = async () => { window.__asked = (window.__asked || 0) + 1; perm = o.answer || 'granted'; return perm; };
         PushManager.prototype.subscribe = async () => { if (o.breaks) throw new DOMException('no service', 'AbortError'); return null; };
       }, o);
       await p.goto(`https://singles.gofreeil.com:${PORT}/`, { waitUntil: 'load' }); await sleep(5200);
@@ -135,14 +175,24 @@ const post = (p, body, headers) => fetch(`http://127.0.0.1:${STRAPI}/api/push/${
     };
     await Promise.all([
       phone('app', { app: true }, async (p) => {
-        const b = await p.$eval('#gfPushAsk', (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, b: r.bottom, btn: Math.min(...[...e.querySelectorAll('button')].map((x) => x.offsetHeight)), wide: document.documentElement.scrollWidth }; });
-        ok(b.l >= 0 && b.r <= 390 && b.b <= 844 && b.btn >= 40 && b.wide <= 390, 'installed app: the offer is on the screen', b);
+        const b = await p.$eval('gf-push', (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, btn: Math.min(...[...e.querySelectorAll('button')].map((x) => x.offsetHeight)), wide: document.documentElement.scrollWidth }; });
+        ok(!(await p.$('#gfPushAsk')) && b.l >= 0 && b.r <= 390 && b.btn >= 40 && b.wide <= 390, 'installed app: no question of ours, the row fits', b);
+        ok(await p.evaluate(() => window.__asked || 0) === 0, 'nothing is asked before a touch');
+        await p.tap('h3'); await sleep(300);
+        ok(await p.evaluate(() => window.__asked) === 1, 'the first touch asks the phone itself, once');
+        ok(await until(() => p.$('.gfp-snd select')), 'installed app: the sound can be changed');
+        const ids = await p.$$eval('.gfp-snd option', (o) => o.map((x) => x.value));
+        await p.select('.gfp-snd select', ids[1]);
+        ok(await p.evaluate((id) => document.cookie.includes('gf_snd=' + id), ids[1]), 'the choice is kept');
       }),
-      phone('later', { app: true }, async (p) => { await p.tap('#gfPushAsk .gfp-quiet'); await p.reload(); await sleep(5200); ok(!(await p.$('#gfPushAsk')), '"not now" is remembered'); }),
-      phone('tab', {}, async (p) => { ok(!(await p.$('#gfPushAsk')) && /הפעלה/.test(await text(p)), 'browser tab: only the row, no offer'); }),
+      phone('refused', { app: true, answer: 'default' }, async (p) => {
+        await p.tap('h3'); await sleep(300); await p.reload(); await sleep(2500); await p.tap('h3'); await sleep(300);
+        ok(!(await p.evaluate(() => window.__asked)) && /נשאר רק לאשר/.test(await text(p)), 'dismissed: not asked again, the row still offers it', await text(p));
+      }),
+      phone('tab', {}, async (p) => { await p.tap('h3'); await sleep(300); ok(!(await p.evaluate(() => window.__asked)) && /ב-SMS/.test(await text(p)) && await isOn(p) === 'true', 'browser tab: on, by SMS, never asks', await text(p)); }),
       phone('blocked', { app: true, permission: 'denied' }, async (p) => { ok(/חסומות/.test(await text(p)) && !(await p.$('#gfPushAsk')), 'blocked: explained'); }),
-      phone('broken', { app: true, breaks: true }, async (p) => { await p.tap('#gfPushAsk button'); await sleep(1500); ok(/לא ענה/.test(await text(p)) && /לנסות שוב/.test(await text(p)), 'a failed turn-on is explained'); }),
-      phone('iphone', { none: true, ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' }, async (p) => { ok(/הוספה למסך הבית/.test(await text(p)), 'iPhone in Safari: told to install first'); }),
+      phone('broken', { app: true, breaks: true }, async (p) => { await p.tap('h3'); await sleep(1500); ok(/לא ענה/.test(await text(p)) && /לנסות שוב/.test(await text(p)), 'a failed turn-on is explained'); }),
+      phone('iphone', { none: true, ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' }, async (p) => { ok(/כאפליקציה/.test(await text(p)) && await isOn(p) === 'true', 'iPhone in Safari: on, by SMS, told about the app'); }),
     ]);
   } finally { await browser.close(); server.close(); db.close(); }
   console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);

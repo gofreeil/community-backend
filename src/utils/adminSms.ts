@@ -27,7 +27,9 @@
 // ============================================================
 
 import { createHash } from 'node:crypto';
+import { reachOf } from './phoneNotice';
 import { sendSms, smsEnabled, smsProviderName, toMobileE164 } from './sms';
+import { onPhone } from './webPush';
 
 const DEDUPE_WINDOW_MS = 10 * 60_000;
 const HOUR_MS = 60 * 60_000;
@@ -305,6 +307,13 @@ export async function notifyAdminBySms(input: AdminSmsInput): Promise<boolean> {
         const group = classifyGroup(input);
         if (!prefsAllow(user.sms_prefs, group)) {
             strapi.log.info(`${tag} ${user.email ?? user.id}: קבוצה "${group}" כבויה בהעדפות — מדלג`);
+            return false;
+        }
+
+        // המתג "התראות ו-SMS" בפרופיל; ומי שיש לו אפליקציה כבר קיבל את אותה הודעה כהתראה (pushInbox)
+        const reach = await reachOf([user]);
+        if (reach.off || reach.devices.some(onPhone)) {
+            strapi.log.info(`${tag} ${user.email ?? user.id}: ${reach.off ? 'כיבה התראות ו-SMS' : 'מקבל התראה באפליקציה'} — בלי SMS`);
             return false;
         }
 

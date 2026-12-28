@@ -17,6 +17,7 @@ export interface PushDevice {
   auth: string;
   site?: string | null;
   device_id?: string | null;
+  user_agent?: string | null;
   updatedAt?: string | Date | null;
 }
 
@@ -67,6 +68,9 @@ export function networkHost(url: unknown): string {
     return '';
   }
 }
+
+/** מכשיר שהוא טלפון או טאבלט: התראה אליו באה במקום SMS */
+export const onPhone = (d: PushDevice): boolean => /Android|iPhone|iPad|iPod/.test(d.user_agent ?? '');
 
 /**
  * התראה אחת לכל מכשיר, גם כשמותקנות בו כמה אפליקציות של הרשת: האפליקציה של האתר שההתראה שלו,

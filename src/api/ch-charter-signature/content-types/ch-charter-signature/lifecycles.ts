@@ -12,7 +12,8 @@
 // נוספת מצידו.
 // ─────────────────────────────────────────────────────────────
 
-import { sendSms, toMobileE164 } from '../../../../utils/sms';
+import { sendNotice } from '../../../../utils/phoneNotice';
+import { toMobileE164 } from '../../../../utils/sms';
 
 const SITE_URL = 'https://chachmei-haeda.gofreeil.com';
 const CHARTER_INDEX_URL = `${SITE_URL}/charter-index`;
@@ -97,8 +98,8 @@ export default {
     const e164 = toMobileE164(result?.phone);
     if (e164) {
       try {
-        await sendSms(e164, buildConfirmationSms(result?.name));
-        strapi.log.info(`[ch-charter-signature] confirmation SMS sent to ${e164}`);
+        const via = await sendNotice(e164, buildConfirmationSms(result?.name));
+        strapi.log.info(`[ch-charter-signature] confirmation to ${e164}: ${via}`);
       } catch (err) {
         // לעולם לא מפילים את יצירת החתימה בגלל כשל SMS (גם כשאף ספק לא מוגדר)
         strapi.log.error(

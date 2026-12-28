@@ -4,10 +4,10 @@
  * האתרים מגיעות לשם דרך ההעתקה של message. הרישום של מכשירים: api/push.
  */
 import { resolveUser } from './adminSms';
+import { reachOf } from './phoneNotice';
 import { networkHost, pickDevices, sendPush, vapidKeys, type PushDevice, type PushPayload } from './webPush';
 
 const SUB = 'api::push-subscription.push-subscription';
-const USER = 'plugin::users-permissions.user';
 const DEDUPE_MS = 10 * 60_000;
 
 export const NETWORK_SITES: Record<string, string> = {
@@ -57,10 +57,8 @@ export async function pushInbox(msg: { key: string; userId: string; label: strin
   const user = await resolveUser({ externalId: msg.userId });
   if (!user || user.blocked) return;
   // לאותו אדם יכולים להיות כמה חשבונות באותו אימייל, והמכשיר רשום על זה שהתחבר
-  const same = user.email ? await strapi.db.query(USER).findMany({ where: { email: { $eqi: user.email }, blocked: { $ne: true } }, select: ['id'] }) : [];
-  const ids = [...new Set([user.id, ...same.map((u: { id: number }) => u.id)])].map(String);
-  const rows = (await strapi.db.query(SUB).findMany({ where: { user_id: { $in: ids } } })) as PushDevice[];
-  if (!rows.length) return;
+  const { off, devices: rows } = await reachOf([user]);
+  if (off || !rows.length) return;
 
   const site = networkHost(msg.link);
   const sent = await deliver(pickDevices(rows, site), {

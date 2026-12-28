@@ -3,8 +3,10 @@
  * מכשיר נרשם על מי שמחובר בעוגייה המשותפת, ועל האתר שממנו באה הבקשה (Origin, לא מה שהדפדפן כתב).
  */
 import { currentUser } from '../../../utils/cookieUser';
+import { reachOf } from '../../../utils/phoneNotice';
 import { NETWORK_SITES, deliver, pushKeys } from '../../../utils/pushInbox';
-import { networkHost, validDevice, type PushDevice } from '../../../utils/webPush';
+import { toMobileE164 } from '../../../utils/sms';
+import { networkHost, onPhone, validDevice, type PushDevice } from '../../../utils/webPush';
 
 const SUB = 'api::push-subscription.push-subscription';
 const MAX_DEVICES = 60; // 15 אתרים בכמה מכשירים
@@ -20,11 +22,28 @@ const siteOf = (ctx: any): string =>
   ctx.request.header?.['x-requested-with'] === 'gf-push' ? networkHost(ctx.request.header?.origin) : '';
 
 export default {
-  /** GET /push/state — המפתח הציבורי, ומי מחובר (כדי לזהות החלפת חשבון והתנתקות) */
+  /**
+   * GET /push/state — המפתח הציבורי, ומי מחובר (כדי לזהות החלפת חשבון והתנתקות).
+   * on: המתג "התראות ו-SMS"; app: יש טלפון שמקבל התראות; sms: יש נייד בפרופיל
+   */
   async state(ctx: any) {
     const user = await currentUser(ctx);
     ctx.set('Vary', 'Origin, Cookie');
-    say(ctx, 200, { key: pushKeys().publicKey, me: user ? user.id : 0 });
+    const reach = user ? await reachOf([user]) : null;
+    say(ctx, 200, { key: pushKeys().publicKey, me: user ? user.id : 0, on: !reach?.off, app: !!reach?.devices.some(onPhone), sms: !!toMobileE164(user?.phone) });
+  },
+
+  /** POST /push/pref { on } — המתג בפרופיל, לכל האתרים ולכל המכשירים. כבוי = בלי התראות ובלי SMS */
+  async pref(ctx: any) {
+    if (!siteOf(ctx)) return say(ctx, 403, { msg: 'הבקשה לא הגיעה מאתר של הרשת.' });
+    const user = await currentUser(ctx);
+    if (!user) return say(ctx, 401, { msg: 'כדי לשנות את ההתראות, התחברו לאתר.' });
+    const on = (ctx.request.body as any)?.on;
+    if (typeof on !== 'boolean') return say(ctx, 400, { msg: 'הבקשה לא תקינה. רעננו את הדף ונסו שוב.' });
+    const { ids } = await reachOf([user]);
+    await strapi.db.query('plugin::users-permissions.user').updateMany({ where: { id: { $in: ids } }, data: { alerts_off: !on } });
+    strapi.log.info(`[push] user ${user.id} turned alerts and SMS ${on ? 'on' : 'off'}`);
+    say(ctx, 200, { ok: true });
   },
 
   /** POST /push/on { endpoint, p256dh, auth, device, hello } */

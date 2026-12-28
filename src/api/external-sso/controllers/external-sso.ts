@@ -38,6 +38,7 @@ import {
     reserveDraftWarning,
     type DraftWarningDenied,
 } from '../../../utils/externalDraftWarning';
+import { sendNotice } from '../../../utils/phoneNotice';
 import { sendSms, smsEnabled, smsProviderName, toMobileE164 } from '../../../utils/sms';
 
 declare const strapi: any;
@@ -135,10 +136,10 @@ const withInviteState = <T>(fn: (raw: unknown) => { value: T; state?: InviteStat
  * שולח SMS ומחכה לספק זמן מוגבל. אחרי זה השליחה ממשיכה ברקע ('timeout'), ולכן מי שקורא לא משחרר את המכסה:
  * ייתכן שה-SMS עוד ייצא.
  */
-async function sendSmsWithTimeout(to: string, text: string): Promise<'sent' | 'timeout' | Error> {
+async function sendSmsWithTimeout(to: string, text: string, send: (to: string, text: string) => Promise<unknown> = sendSms): Promise<'sent' | 'off' | 'timeout' | Error> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const sending = sendSms(to, text).then(
-        () => 'sent' as const,
+    const sending = send(to, text).then(
+        (via) => (via === 'off' ? 'off' as const : 'sent' as const),
         (e: unknown) => (e instanceof Error ? e : new Error(String(e))),
     );
     const outcome = await Promise.race([
@@ -202,8 +203,7 @@ export default {
             const to = toMobileE164(u.phone ?? '');
             if (!to) continue;
             try {
-                await sendSms(to, text);
-                sent++;
+                if (await sendNotice(to, text) !== 'off') sent++;
             } catch (e) {
                 strapi.log.error(`[external-owner-report:${req.key}] user ${u.id} failed: ${e instanceof Error ? e.message : e}`);
             }
@@ -264,7 +264,7 @@ export default {
             return;
         }
         if (outcome !== 'sent') {
-            strapi.log.error(`${tag}: שליחה נכשלה: ${outcome.message}`);
+            strapi.log.error(`${tag}: שליחה נכשלה: ${outcome instanceof Error ? outcome.message : outcome}`);
             // מחזירים את מכסת השליחות (הניסיון נשאר רשום), כדי שאפשר יהיה לנסות שוב
             await withInviteState((raw) => ({ value: null, state: releaseInvite(raw, key, at, Date.now(), limits) })).catch(() => undefined);
             ctx.body = { ok: false, error: 'sms_failed' };
@@ -322,7 +322,13 @@ export default {
             ? aiReadyText(site.name, link)
             : req.data?.kind === 'post-fee' || req.data?.kind === 'post-pay' || req.data?.kind === 'post-lead'
             ? postFeeText(site.name, req.data.kind, count, link)
-            : draftWarningText(site.name, count, hours, link, req.data?.kind === 'publish'));
+            : draftWarningText(site.name, count, hours, link, req.data?.kind === 'publish'), sendNotice);
+        if (outcome === 'off') {
+            strapi.log.info(`${tag}: כיבה התראות ו-SMS בפרופיל`);
+            // לאתר זה כמו "אין נייד": לא מנסים שוב, והפעמון והמייל שלו יוצאים כרגיל
+            ctx.body = { ok: false, error: 'no_phone' };
+            return;
+        }
         if (outcome === 'timeout') {
             strapi.log.warn(`${tag}: אין תשובה מספק ה-SMS אחרי ${smsTimeoutMs() / 1000} שניות`);
             ctx.body = { ok: false, error: 'sms_pending' };

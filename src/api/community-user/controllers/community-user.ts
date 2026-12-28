@@ -4,7 +4,8 @@
 
 import { factories } from '@strapi/strapi';
 import { phoneOtpEnabled, requestPhoneOtp, verifyPhoneOtp } from '../../../utils/phoneOtp';
-import { sendSms, smsEnabled, smsProviderName, toMobileE164 } from '../../../utils/sms';
+import { sendNotice } from '../../../utils/phoneNotice';
+import { smsEnabled, smsProviderName, toMobileE164 } from '../../../utils/sms';
 
 // SMS קבוצתי מהמנהל: מנה אחת לכל קריאה (הפרונט קורא שוב ושוב עד שנגמר), עם השהיה
 // בין הודעות — הספקים החינמיים הם טלפון אנדרואיד עם SIM, וצרור מהיר נחסם.
@@ -110,7 +111,9 @@ export default factories.createCoreController('api::community-user.community-use
 
     /**
      * POST /admin/sms/send — שליחת SMS יזומה לרשימת נמענים.
-     * body: { message: string, recipients: [{ phone: string, name?: string }] }
+     * body: { message: string, recipients: [{ phone: string, name?: string }], inbox?: true }
+     * מי שכיבה את המתג בפרופיל לא מקבל, ומי שיש לו אפליקציה מקבל התראה במקום SMS (utils/phoneNotice).
+     * inbox: אותה הודעה נכתבה גם לתיבה, וההתראה כבר יוצאת משם.
      * "{name}" בתוך ההודעה מוחלף בשם הנמען (או נמחק אם אין שם).
      * מחזיר תוצאה לכל נמען: { phone, ok, error? } — הפרונט מסמן אצלו רק את מי שהצליח.
      */
@@ -121,7 +124,7 @@ export default factories.createCoreController('api::community-user.community-use
             ctx.body = { ok: false, error: 'unavailable' };
             return;
         }
-        const body = (ctx.request.body ?? {}) as { message?: unknown; recipients?: unknown };
+        const body = (ctx.request.body ?? {}) as { message?: unknown; recipients?: unknown; inbox?: unknown };
         const template = typeof body.message === 'string' ? body.message.trim() : '';
         const list = Array.isArray(body.recipients) ? body.recipients : [];
         if (!template) return ctx.badRequest('message required');
@@ -144,8 +147,8 @@ export default factories.createCoreController('api::community-user.community-use
                 ? text.replace(/\{city\}/g, city)
                 : text.replace(/\s?[בלמ]?\{city\}/g, '');
             try {
-                await sendSms(e164, text);
-                results.push({ phone, ok: true });
+                const via = await sendNotice(e164, text, { inbox: body.inbox === true });
+                results.push(via === 'off' ? { phone, ok: false, error: 'כיבה/תה התראות ו-SMS בפרופיל' } : { phone, ok: true });
             } catch (e) {
                 const msg = e instanceof Error ? e.message : String(e);
                 strapi.log.error(`[admin-sms] send to ${e164} failed: ${msg}`);

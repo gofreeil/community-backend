@@ -13,7 +13,8 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { OrderItem } from '../../controllers/shop-order';
-import { sendSms, smsEnabled, smsProviderName, toMobileE164 } from '../../../../utils/sms';
+import { sendNotice } from '../../../../utils/phoneNotice';
+import { smsEnabled, smsProviderName, toMobileE164 } from '../../../../utils/sms';
 
 const SHOP_URL = 'https://shop.gofreeil.com';
 const SHOP_NAME = 'חנות החירות';
@@ -179,14 +180,14 @@ function sellerSmsBody(o: OrderRow, items: OrderItem[], payout: number): string 
   return `${head}${list}\n${foot}`;
 }
 
-async function smsToSeller(o: OrderRow, items: OrderItem[], payout: number): Promise<string | null> {
+async function smsToSeller(o: OrderRow, items: OrderItem[], payout: number, inbox: boolean): Promise<string | null> {
   const to = toMobileE164(items.find((it) => it.seller_phone)?.seller_phone);
   if (!to) return null;
   if (!sellerSmsAllowed()) return null;
   try {
-    await sendSms(to, sellerSmsBody(o, items, payout));
-    strapi.log.info(`[shop-order] ${o.order_number}: SMS למוכר via ${smsProviderName()} → ${to}`);
-    return `sms:${to}`;
+    const via = await sendNotice(to, sellerSmsBody(o, items, payout), { inbox });
+    strapi.log.info(`[shop-order] ${o.order_number}: הודעה למוכר ${to}: ${via === 'sms' ? `SMS via ${smsProviderName()}` : via}`);
+    return via === 'off' ? null : `${via}:${to}`;
   } catch (err) {
     strapi.log.error(`[shop-order] SMS למוכר ${to} נכשל: ${err instanceof Error ? err.message : String(err)}`);
     return null;
@@ -230,7 +231,7 @@ async function notifySellers(o: OrderRow, log: Record<string, unknown>) {
       </div>
       <p style="margin:0;font-size:12px;color:#6b7280">פרטי הלקוח נמסרים לצורך אספקת הזמנה זו בלבד (סעיף 9 להסכם המוכר).</p>`);
     // ה-SMS ראשון: הוא מה שמגיע למוכר תוך שניות, לפני שיפתח מייל
-    const sms = await smsToSeller(o, items, gross - fee);
+    const sms = await smsToSeller(o, items, gross - fee, Number(first.seller_user_id) > 0);
     if (sms) sent.push(sms);
     if (await sendMail(email, subject, html, text)) sent.push(`mail:${email}`);
 
@@ -296,8 +297,8 @@ ${itemsText(list)}
 המלאי הוחזר אוטומטית.`;
     const to = toMobileE164(list.find((it) => it.seller_phone)?.seller_phone);
     if (to && sellerSmsAllowed()) {
-      try { await sendSms(to, `❌ הזמנה ${o.order_number} בוטלה על ידי הלקוח - אין לשלוח אותה.
-${SELLER_DASHBOARD_LINK}`); log.push(`sms:${to}`); } catch { /* נבלע */ }
+      try { const via = await sendNotice(to, `❌ הזמנה ${o.order_number} בוטלה על ידי הלקוח - אין לשלוח אותה.
+${SELLER_DASHBOARD_LINK}`, { inbox: Number(first.seller_user_id) > 0 }); log.push(`${via}:${to}`); } catch { /* נבלע */ }
     }
     await safe(sendMail((first.seller_email || '').toLowerCase(), `❌ הזמנה ${o.order_number} בוטלה — אין לשלוח`, wrapHtml('ההזמנה בוטלה - אין לשלוח', '❌', `
       <p style="margin:0 0 10px">הלקוח ביטל את הזמנה <strong>${esc(o.order_number)}</strong>. אם עוד לא שלחת - אין צורך לשלוח. המלאי הוחזר אוטומטית.</p>

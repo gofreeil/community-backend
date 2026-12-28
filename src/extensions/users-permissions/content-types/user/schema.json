@@ -116,6 +116,10 @@
     "sms_prefs": {
       "type": "json"
     },
+    "alerts_off": {
+      "type": "boolean",
+      "default": false
+    },
     "email_optout": {
       "type": "boolean",
       "default": false

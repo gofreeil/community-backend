@@ -51,6 +51,8 @@ const config: Core.Config.Middlewares = [
         'https://experts.gofreeil.com',
         'https://groups.gofreeil.com',
         'https://investors.gofreeil.com',
+        // הטלוויזיה: רק המתג "התראות ו-SMS" (/api/push/state, pref); ההתראות עצמן שלה
+        'https://tv.gofreeil.com',
         // fallback regex (אם משום מה לא נתפס)
         /^https:\/\/[a-z0-9-]+\.gofreeil\.com$/,
         // Vercel.app legacy — נשמרים זמנית עד להשלמת ההגירה
